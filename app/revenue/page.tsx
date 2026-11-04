@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell, SectionHeader, EmptyState, Icon } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
 import {
   UserPrefs, getRevenueSummary,
-  type RevenueSummary, type MatchRevenueRow, ROLES,
+  type MatchRevenueRow, ROLES,
 } from '@/lib/api';
+import { useQuery, qk } from '@/lib/query';
 
 const PERIOD_LABEL: Record<string, string> = {
   before_match: 'Before match',
@@ -21,23 +22,13 @@ export default function RevenuePage() {
   useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
   const router = useRouter();
 
-  const [summary, setSummary] = useState<RevenueSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Cached + shared with the dashboard: opening this page after the dashboard makes no request.
+  const uid = typeof window === 'undefined' ? null : UserPrefs.get()?.id ?? null;
+  const q = useQuery(uid ? qk.revenue() : null, getRevenueSummary, { staleTime: 120_000 });
+  const summary = q.data ?? null;
+  const loading = !uid || q.isLoading;
 
-  const fetchData = useCallback(async () => {
-    const user = UserPrefs.get();
-    if (!user) { router.replace('/login'); return; }
-    setLoading(true);
-    try {
-      setSummary(await getRevenueSummary());
-    } catch {
-      setSummary(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { if (!UserPrefs.get()) router.replace('/login'); }, [router]);
 
   // Group revenue rows by match so each match shows its before/half/full breakdown together.
   const byMatch = useMemo(() => {

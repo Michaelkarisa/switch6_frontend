@@ -1,13 +1,17 @@
 'use client';
 
 import { useEffect, useState, useCallback, Suspense, useRef } from 'react';
+import { useQuery, patchQuery, optimistic } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { Pagination } from '@/components/pagination';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { PageShell, Icon } from '@/components/ui';
+import { PageShell, Icon, Btn } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
+import { AdPayButton, SUPPORT_EMAIL, supportMailto } from '@/components/ad-pay';
 import {
   UserPrefs, isAdvertiser, isAdmin, getPlans, subscribeToPlan,
   getCurrentSubscription, getSubscriptionHistory, cancelSubscription,
-  getMyPayments, confirmAdPayment, failAdPayment, roleDashboard,
+  getMyPayments, failAdPayment, roleDashboard,
   pollPaymentUntilSettled,
   type PlanData, type SubscriptionData, type PaymentData, ROLES,
 } from '@/lib/api';
@@ -68,7 +72,7 @@ export default function PaymentPage() {
 }
 
 const qualityPrice: Record<number,number> = {
-  480: 0,
+ // 480: 0,
   720: 100,
   1080: 200,
   1440: 300,
@@ -82,22 +86,37 @@ function PaymentPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const advertiserOnly = isAdvertiser() && !isAdmin();
-  const [tab, setTab] = useState<PageTab>(advertiserOnly ? 'ad_payments' : 'plans');
+  // Tab, chosen plan and quality are remembered; plans / subscription / payments are cached and shared.
+  const [tab, setTab] = useViewState<PageTab>('pay:tab', advertiserOnly ? 'ad_payments' : 'plans');
 
-  const [plans, setPlans] = useState<PlanData[]>([]);
-  const [plansLoading, setPlansLoading] = useState(true);
-  const [selectedSlug, setSelectedSlug] = useState('pro');
-  const [selectedQuality, setSelectedQuality] = useState<number>(480);
-  const [currentSub, setCurrentSub] = useState<SubscriptionData | null>(null);
-  const [subHistory, setSubHistory] = useState<SubscriptionData[]>([]);
-  const [subLoading, setSubLoading] = useState(false);
+  const plansQ = useQuery('plans', getPlans, { staleTime: 10 * 60_000, enabled: !advertiserOnly });
+  const plans: PlanData[] = plansQ.data ?? [];
+  const plansLoading = !advertiserOnly && plansQ.isLoading;
+
+  const [slugChoice, setSlugChoice] = useViewState<string | null>('pay:slug', null);
+  const qsPlan = searchParams?.get('plan');
+  const selectedSlug =
+    slugChoice
+    ?? (qsPlan && plans.find(p => p.slug === qsPlan) ? qsPlan : (plans.find(p => p.most_popular)?.slug ?? plans[0]?.slug ?? 'pro'));
+  const setSelectedSlug = setSlugChoice;
+  const [selectedQuality, setSelectedQuality] = useViewState<number>('pay:quality', 480);
+
+  const subQ = useQuery('subscription', async () => {
+    const [cur, hist] = await Promise.all([getCurrentSubscription(), getSubscriptionHistory()]);
+    return { cur, hist };
+  }, { staleTime: 60_000, enabled: !advertiserOnly });
+  const currentSub: SubscriptionData | null = subQ.data?.cur ?? null;
+  const subHistory: SubscriptionData[] = subQ.data?.hist ?? [];
+  const subLoading = !advertiserOnly && subQ.isLoading;
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  const [adPayments, setAdPayments] = useState<PaymentData[]>([]);
-  const [adPaymentsLoading, setAdPaymentsLoading] = useState(false);
-  const [adPayPage, setAdPayPage] = useState(1);
+  const paymentsQ = useQuery('payments:mine', getMyPayments, { staleTime: 30_000 });
+  const adPayments: PaymentData[] = paymentsQ.data ?? [];
+  const adPaymentsLoading = paymentsQ.isLoading;
+  const [adPayPage, setAdPayPage] = useViewState('pay:adpage', 1);
   const AD_PAY_PAGE_SIZE = 10;
 
+  // Checkout dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [payStep, setPayStep] = useState<PayStep>('method');
   const [payMethod, setPayMethod] = useState<PayMethod>('mpesa');
@@ -120,56 +139,17 @@ function PaymentPageInner() {
 
   const selectedPlan = plans.find(p => p.slug === selectedSlug) ?? plans[0];
 
-  // ── Data Loaders ──────────────────────────────────────
-  const loadPlans = useCallback(async () => {
-    setPlansLoading(true);
-    try {
-      const data = await getPlans();
-      setPlans(data);
-      const qs = searchParams?.get('plan');
-      if (qs && data.find(p => p.slug === qs)) setSelectedSlug(qs);
-      else if (data.length) setSelectedSlug(data.find(p => p.most_popular)?.slug ?? data[0].slug);
-    } catch (err: any) {
-      console.error('Failed to load plans:', err);
-      setDialogError('Unable to load plans. Please retry.');
-    } finally {
-      setPlansLoading(false);
-    }
-  }, [searchParams]);
-
-  const loadSubscription = useCallback(async () => {
-    setSubLoading(true);
-    try {
-      const [cur, hist] = await Promise.all([getCurrentSubscription(), getSubscriptionHistory()]);
-      setCurrentSub(cur);
-      setSubHistory(hist);
-    } catch (err: any) {
-      console.error('Failed to load subscription:', err);
-    } finally {
-      setSubLoading(false);
-    }
-  }, []);
-
-  const loadAdPayments = useCallback(async () => {
-    setAdPaymentsLoading(true);
-    try {
-      const response = await getMyPayments();
-      setAdPayments(response);
-     // console.log("MMMM:",response);
-    } catch (err: any) {
-      console.error('Failed to load ad payments:', err);
-    } finally {
-      setAdPaymentsLoading(false);
-    }
-  }, []);
+  // ── Data (re)loading ──────────────────────────────────
+  const loadSubscription = () => subQ.refetch();
+  const loadAdPayments   = () => paymentsQ.refetch();
 
   useEffect(() => {
-    const user = UserPrefs.get();
-    if (!user) { router.replace('/login'); return; }
-    console.log('plans quality price', qualityPrice[selectedQuality]);
-    if (!advertiserOnly) { loadPlans(); loadSubscription(); }
-    loadAdPayments();
-  }, [loadPlans, loadSubscription, loadAdPayments, router, advertiserOnly]);
+    if (plansQ.error) setDialogError('Unable to load plans. Please retry.');
+  }, [plansQ.error]);
+
+  useEffect(() => {
+    if (!UserPrefs.get()) router.replace('/login');
+  }, [router]);
 
   // ── Modal Focus Management ────────────────────────────
   useEffect(() => {
@@ -197,16 +177,21 @@ function PaymentPageInner() {
 
   const confirmCancelSubscription = async () => {
     if (!pendingCancelId) return;
+    const subId = pendingCancelId;
     closeCancelDialog();
-    setCancellingId(pendingCancelId);
-    try {
-      await cancelSubscription(pendingCancelId);
-      await loadSubscription();
-    } catch (err: any) {
-      setDialogError(err.message || 'Cancellation failed. Please try again.');
-    } finally {
-      setCancellingId(null);
-    }
+    setCancellingId(subId);
+    // Optimistic: shows as cancelled straight away; reverts (with the error) if the server refuses.
+    const markCancelled = (s: SubscriptionData): SubscriptionData =>
+      s.id === subId ? { ...s, status: 'cancelled', cancelled_at: new Date().toISOString() } : s;
+    const r = await optimistic({
+      apply: () => patchQuery<{ cur: SubscriptionData | null; hist: SubscriptionData[] }>('subscription',
+        d => ({ cur: d.cur ? markCancelled(d.cur) : d.cur, hist: d.hist.map(markCancelled) })),
+      run: () => cancelSubscription(subId),
+      invalidate: ['subscription'],
+      quiet: true,
+    });
+    if (!r.ok) setDialogError(r.message || 'Cancellation failed. Please try again.');
+    setCancellingId(null);
   };
 
   const finishPayment = async (txCode: string) => {
@@ -274,25 +259,14 @@ function PaymentPageInner() {
   };
 
 
-  const handleConfirmAdPay = async (payment: PaymentData) => {
-    const code = prompt('Enter M-Pesa transaction code:');
-    if (!code?.trim()) return;
-    try {
-      await confirmAdPayment(payment.id, code.trim());
-      await loadAdPayments();
-    } catch (e: any) {
-      console.error('Ad payment confirmation error:', e);
-      alert(e.message || 'Confirmation failed. Ensure the code is correct.');
-    }
-  };
-
   const handleFailAdPay = async (payment: PaymentData) => {
-    try {
-      await failAdPayment(payment.id, 'Cancelled by user');
-      await loadAdPayments();
-    } catch (e: any) {
-      console.error('Ad payment cancellation error:', e);
-    }
+    // Optimistic: the payment shows as failed at once; it reverts if the server refuses.
+    await optimistic({
+      apply: () => patchQuery<PaymentData[]>('payments:mine', list => list.map(p => p.id === payment.id ? { ...p, status: 'failed' as const } : p)),
+      run: () => failAdPayment(payment.id, 'Cancelled by user'),
+      invalidate: ['payments', 'ads', 'revenue'],
+      failureMessage: 'Couldn’t cancel that payment — it was restored.',
+    });
   };
 
   // ── Input Formatters ──────────────────────────────────
@@ -355,7 +329,7 @@ function PaymentPageInner() {
               className={[
                 'flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition sm:px-4',
                 tab === t.key
-                  ? 'bg-green-500 text-black shadow-lg shadow-green-500/30'
+                  ? 'bg-green-500 text-white shadow-lg shadow-green-500/30'
                   : 'text-[var(--muted)] hover:text-[var(--text)]',
               ].join(' ')}
             >
@@ -371,7 +345,7 @@ function PaymentPageInner() {
               <div className="broadcast-card rounded-lg p-10 text-center text-[color:var(--muted)]">
                 <p className="font-semibold text-[color:var(--text)] mb-1">Plans unavailable</p>
                 <p className="text-sm mb-4">Could not reach the server.</p>
-                <button onClick={loadPlans} className="inline-flex items-center gap-1.5 text-sm text-green-400 hover:underline">
+                <button onClick={() => { plansQ.refetch(); }} className="inline-flex items-center gap-1.5 text-sm text-green-400 hover:underline">
                   <RefreshCw size={13} aria-hidden="true" /> Retry
                 </button>
               </div>
@@ -434,7 +408,7 @@ function PaymentPageInner() {
                          <ul className="list-none flex flex-row gap-2 mt-4">
                           {p.quality?.map(q=>{
                             return (
-                              <CheckBox q={q} selected={selectedQuality==q} onClick={(q)=>setSelectedQuality(q)}/>
+                              <CheckBox key={q} q={q} selected={selectedQuality==q} onClick={(q)=>setSelectedQuality(q)}/>
                             );
                           })}
                         </ul>
@@ -469,14 +443,7 @@ function PaymentPageInner() {
           <div id="panel-subscription" role="tabpanel" aria-labelledby="subscription-tab" className="grid gap-5">
             <div className="flex items-center justify-between">
               <h2 className="text-[18px] font-semibold text-[color:var(--text)]">Your Subscription</h2>
-              <button
-                onClick={loadSubscription}
-                disabled={subLoading}
-                className="flex items-center gap-1.5 text-xs text-[color:var(--muted)] hover:text-[color:var(--text)] transition disabled:opacity-50"
-                aria-label="Refresh subscription data"
-              >
-                <RefreshCw size={12} className={subLoading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
-              </button>
+              <Btn variant="ghost" size="sm" loading={subQ.isFetching} icon={<RefreshCw size={12} aria-hidden="true" />} onClick={loadSubscription}>Refresh</Btn>
             </div>
             {subLoading ? <RowsSkeleton /> : !currentSub ? (
               <div className="broadcast-card rounded-lg p-8 text-center text-[color:var(--muted)]">
@@ -540,15 +507,13 @@ function PaymentPageInner() {
           <div id="panel-ad_payments" role="tabpanel" aria-labelledby="ad_payments-tab" className="grid gap-5">
             <div className="flex items-center justify-between">
               <h2 className="text-[18px] font-semibold text-[color:var(--text)]">Payments</h2>
-              <button
-                onClick={loadAdPayments}
-                disabled={adPaymentsLoading}
-                className="flex items-center gap-1.5 text-xs text-[color:var(--muted)] hover:text-[color:var(--text)] transition disabled:opacity-50"
-                aria-label="Refresh ad payments"
-              >
-                <RefreshCw size={12} className={adPaymentsLoading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
-              </button>
+              <Btn variant="ghost" size="sm" loading={paymentsQ.isFetching} icon={<RefreshCw size={12} aria-hidden="true" />} onClick={loadAdPayments}>Refresh</Btn>
             </div>
+            <p className="text-[13px] text-[color:var(--muted)] m-0">
+              Paid but a payment still shows pending or failed? Email your M-Pesa reference (the code in the confirmation SMS) to{' '}
+              <a href={supportMailto()} className="text-[color:var(--green)] underline">{SUPPORT_EMAIL}</a>{' '}
+              and we’ll verify it against our records.
+            </p>
             {adPaymentsLoading ? <RowsSkeleton /> : adPayments.length === 0 ? (
               <div className="broadcast-card rounded-lg p-8 text-center text-[color:var(--muted)]">
                 <CreditCard size={40} className="mx-auto mb-3 opacity-40" aria-hidden="true" />
@@ -576,22 +541,17 @@ function PaymentPageInner() {
                           <td className="px-4 py-3"><AdPayStatusBadge status={p.status} /></td>
                           <td className="px-4 py-3 text-[color:var(--muted)]">{p.paid_at ? fmtDate(p.paid_at) : '—'}</td>
                           <td className="px-4 py-3">
-                            {p.status === 'pending' && (
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => handleConfirmAdPay(p)}
-                                  className="h-7 px-2.5 rounded border border-green-500/30 bg-green-500/[.08] text-green-400 text-xs font-semibold hover:bg-green-500/20 transition"
-                                >
-                                  Confirm
-                                </button>
+                            <div className="flex items-center gap-2">
+                              <AdPayButton paymentId={p.id} listedStatus={p.status} phone={p.phone} variant="row" />
+                              {p.status === 'pending' && (
                                 <button
                                   onClick={() => handleFailAdPay(p)}
                                   className="h-7 px-2.5 rounded border border-red-500/30 bg-red-500/[.08] text-red-400 text-xs font-semibold hover:bg-red-500/20 transition"
                                 >
                                   Cancel
                                 </button>
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -600,29 +560,11 @@ function PaymentPageInner() {
                 </div>
 
                 {adPayTotalPages > 1 && (
-                  <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-                    <span className="text-[12px] text-[color:var(--muted)]">
-                      Page {adPayPage} of {adPayTotalPages} · {adPayments.length} payments
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => setAdPayPage(p => Math.max(1, p - 1))}
-                        disabled={adPayPage <= 1}
-                        className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40"
-                        aria-label="Previous page"
-                      >
-                        ← Prev
-                      </button>
-                      <button
-                        onClick={() => setAdPayPage(p => Math.min(adPayTotalPages, p + 1))}
-                        disabled={adPayPage >= adPayTotalPages}
-                        className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40"
-                        aria-label="Next page"
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
+                  <Pagination
+                    onPrev={() => setAdPayPage(p => Math.max(1, p - 1))} onNext={() => setAdPayPage(p => Math.min(adPayTotalPages, p + 1))}
+                    prevDisabled={adPayPage <= 1} nextDisabled={adPayPage >= adPayTotalPages}>
+                    Page {adPayPage} of {adPayTotalPages} · {adPayments.length} payments
+                  </Pagination>
                 )}
               </div>
             )}

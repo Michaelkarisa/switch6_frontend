@@ -1,9 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PageShell, Icon } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 import { useRoleGuard, getRoleLabel, getRoleColor } from '@/lib/auth';
 import { useRouter } from 'next/navigation';
+import { useQuery, patchQuery, optimistic } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { useDebounced } from '@/lib/use-debounced';
+import { withoutItem, mapItem } from '@/lib/paged';
 
 import {
   adminGetUsers,
@@ -33,69 +38,41 @@ export default function AdminUsersPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
   const router = useRouter();
 
-  const [tab,     setTab]     = useState<Tab>('active');
-  const [result,  setResult]  = useState<Paginated<AdminUserData> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
-  const [filter,  setFilter]  = useState<Filter>({ search: '', status: '', role: '', page: 1 });
+  // Tab + filters are remembered; each page of results is cached, so Back / paging back is instant.
+  const [tab,    setTab]    = useViewState<Tab>('admin:users:tab', 'active');
+  const [filter, setFilter] = useViewState<Filter>('admin:users:filter', { search: '', status: '', role: '', page: 1 });
+  const [actionError, setError] = useState('');
   const [acting,  setActing]  = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{
     userId: string; name: string;
     action: 'delete' | 'suspend' | 'restore' | 'force';
   } | null>(null);
 
-  const load = useCallback(async (f: Filter, t: Tab) => {
-    setLoading(true); setError('');
-    try {
-      const params: Record<string, string> = { page: String(f.page), per_page: '20' };
-      if (f.search) params.search = f.search;
-      if (f.status) params.status = f.status;
-      if (f.role)   params.role   = f.role;
-      if (t === 'trash') {
-        setResult(await adminGetTrashedUsers(params));
-      } else {
-        setResult(await adminGetUsers(params));
-      }
-    } catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
-  }, []);
+  const search = useDebounced(filter.search, 300);
+  const params: Record<string, string> = { page: String(filter.page), per_page: '20' };
+  if (search)        params.search = search;
+  if (filter.status) params.status = filter.status;
+  if (filter.role)   params.role   = filter.role;
+  const key = `admin:users:${tab}:${new URLSearchParams(params).toString()}`;
+  const q = useQuery(key, () => (tab === 'trash' ? adminGetTrashedUsers(params) : adminGetUsers(params)), { staleTime: 30_000, keepPrevious: true });
+  const result: Paginated<AdminUserData> | null = q.data ?? null;
+  const loading = q.isLoading;
+  const error = actionError || (q.error ? q.error.message : '');
 
-  useEffect(() => { load(filter, tab); }, [filter, tab, load]);
-
-  const handleSuspend = async (userId: string) => {
-    setActing(userId);
-    try { await adminSuspendUser(userId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
+  /** Optimistic row change: apply now, call the server, undo + show the error if it refuses. */
+  const act = async (userId: string, apply: () => () => void, call: () => Promise<unknown>) => {
+    setActing(userId); setError('');
+    const r = await optimistic({ apply, run: call, invalidate: ['admin:users'], quiet: true });
+    if (!r.ok) setError(r.message);
+    setActing(null); setConfirm(null);
   };
+  const onPage = (fn: (p: Paginated<AdminUserData>) => Paginated<AdminUserData>) => patchQuery<Paginated<AdminUserData>>(key, fn);
 
-  const handleActivate = async (userId: string) => {
-    setActing(userId);
-    try { await adminActivateUser(userId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
-  };
-
-  const handleDelete = async (userId: string) => {
-    setActing(userId);
-    try { await adminDeleteUser(userId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
-
-  const handleRestore = async (userId: string) => {
-    setActing(userId);
-    try { await adminRestoreUser(userId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
-
-  const handleForceDelete = async (userId: string) => {
-    setActing(userId);
-    try { await adminForceDeleteUser(userId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
+  const handleSuspend     = (id: string) => act(id, () => onPage(p => mapItem(p, id, u => ({ ...u, status: 'suspended' } as AdminUserData))), () => adminSuspendUser(id));
+  const handleActivate    = (id: string) => act(id, () => onPage(p => mapItem(p, id, u => ({ ...u, status: 'active' } as AdminUserData))), () => adminActivateUser(id));
+  const handleDelete      = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminDeleteUser(id));
+  const handleRestore     = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminRestoreUser(id));
+  const handleForceDelete = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminForceDeleteUser(id));
 
   const handleImpersonate = async (userId: string) => {
     setActing(userId);
@@ -289,17 +266,9 @@ export default function AdminUsersPage() {
 
           {/* Pagination */}
           {meta && meta.last_page > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-              <span className="text-[12px] text-[color:var(--muted)]">
+            <Pagination onPrev={() => setFilter(f => ({ ...f, page: f.page - 1 }))} onNext={() => setFilter(f => ({ ...f, page: f.page + 1 }))} prevDisabled={meta.current_page <= 1} nextDisabled={meta.current_page >= meta.last_page} busy={q.isFetching}>
                 Page {meta.current_page} of {meta.last_page} · {meta.total} users
-              </span>
-              <div className="flex gap-2">
-                <button onClick={() => setFilter(f => ({ ...f, page: f.page - 1 }))} disabled={meta.current_page <= 1}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] text-[color:var(--text)] cursor-pointer disabled:opacity-40">← Prev</button>
-                <button onClick={() => setFilter(f => ({ ...f, page: f.page + 1 }))} disabled={meta.current_page >= meta.last_page}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] text-[color:var(--text)] cursor-pointer disabled:opacity-40">Next →</button>
-              </div>
-            </div>
+              </Pagination>
           )}
         </div>
 

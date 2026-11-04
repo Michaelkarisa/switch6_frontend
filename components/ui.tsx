@@ -4,6 +4,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useCallback, memo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import type { LucideIcon } from 'lucide-react';
+import { getUserRole, ROLES } from '@/lib/api';
+import { getRoleLabel, getRoleColor } from '@/lib/auth';
+import Image from 'next/image';
 import {
   Activity,
   Aperture,
@@ -65,10 +68,17 @@ import {
   Lock,
   Share,
   Pause,
+  Play,
   Phone,
   LucideCornerLeftUp,
   ArrowDownWideNarrowIcon,
-  ArrowBigDownIcon
+  ArrowBigDownIcon,
+  Club,
+  LucideClub,
+  MemoryStick,
+  Settings2Icon,
+  Settings,
+  ArrowRightLeft
 } from 'lucide-react';
 import { useTheme } from '@/lib/ThemeContext';
 import { loadNotifications, onNotifications, markAllRead, markRead, clearAll, type AppNotification } from '@/lib/notifications';
@@ -137,7 +147,10 @@ const ICON_MAP: Record<string, LucideIcon> = {
   close: X,
   privacy: Lock,
   pause: Pause,
-  'arrow-down': ArrowDownToLine
+  play: Play,
+  'arrow-down': ArrowDownToLine,
+  management: Settings,
+  transfer: ArrowRightLeft
 };
 const missingIcons = new Set<string>();
 
@@ -159,10 +172,13 @@ export const Icon = memo(function Icon({
 
   const Component = C ?? OctagonAlert;
 
+  // Destructive intent is always red — never rely on a hover colour change (touch devices have no hover).
+  const intent = name === 'delete' && !/\btext-/.test(className) ? 'text-[color:var(--red)]' : '';
+
   return (
     <Component
       size={size}
-      className={className}
+      className={`${intent} ${className}`.trim()}
       strokeWidth={1.8}
     />
   );
@@ -203,9 +219,6 @@ StatusBadge.displayName = 'StatusBadge';
 
 // ─── Sidebar ──────────────────────────────────────────────────
 
-import { getUserRole, ROLES } from '@/lib/api';
-import { getRoleLabel, getRoleColor } from '@/lib/auth';
-import Image from 'next/image';
 
 // ─────────────────────────────────────────────────────────────
 // Role-scoped navigation items
@@ -213,11 +226,12 @@ import Image from 'next/image';
 interface NavItem { icon: string; label: string; href: string; }
 
 const BROADCASTER_NAV: NavItem[] = [
-  { icon: 'dashboard',     label: 'Dashboard',       href: '/dashboard' },
+  { icon: 'dashboard',     label: 'Dashboard',        href: '/dashboard' },
+  { icon: 'management',    label: 'Clubs & Leagues',   href: '/clubs/manage' },
   { icon: 'soccer',        label: 'Matches',          href: '/matches' },
-  { icon: 'add-circle',    label: 'Create match',     href: '/matches/create' },
-  { icon: 'advertisement', label: 'Advertise',        href: '/advertisement' },
+  { icon: 'advertisement', label: 'My ads',           href: '/advertisement' },
   { icon: 'chart',         label: 'Revenue',          href: '/revenue' },
+  { icon: 'event',         label: 'Reports',          href: '/reports' },
   { icon: 'payment',       label: 'Plans & Billing',  href: '/payment' },
   { icon: 'settings',      label: 'Settings',         href: '/settings' },
   { icon: 'terms',         label: 'Terms of service', href: '/terms' },
@@ -225,7 +239,9 @@ const BROADCASTER_NAV: NavItem[] = [
 ];
 
 const ADVERTISER_NAV: NavItem[] = [
-  { icon: 'advertisement', label: 'My Campaigns',     href: '/advertisement' },
+  { icon: 'dashboard',     label: 'Dashboard',        href: '/dashboard' },
+  { icon: 'advertisement', label: 'My ads',           href: '/advertisement' },
+  { icon: 'event',         label: 'Reports',          href: '/reports' },
   { icon: 'payment',       label: 'Billing',         href: '/payment' },
   { icon: 'settings',      label: 'Settings',         href: '/settings' },
   { icon: 'terms',         label: 'Terms of service', href: '/terms' },
@@ -237,8 +253,10 @@ const ADMIN_NAV: NavItem[] = [
   { icon: 'person',        label: 'Users',            href: '/admin/users' },
   { icon: 'soccer',        label: 'All Matches',      href: '/admin/matches' },
   { icon: 'payment',       label: 'Plans & Billing',  href: '/admin/plans' },
+  { icon: 'transfer',      label: 'Payments',         href: '/admin/payments' },
   { icon: 'advertisement', label: 'Advertisements',   href: '/admin/advertisements' },
   { icon: 'chart',         label: 'Analytics',        href: '/admin/analytics' },
+  { icon: 'event',         label: 'Reports',          href: '/reports' },
   { icon: 'encoder',       label: 'System',           href: '/admin/system' },
   { icon: 'settings',      label: 'Settings',         href: '/settings' },
 ];
@@ -575,9 +593,10 @@ NotificationBell.displayName = 'NotificationBell';
 // ─── TopBar ───────────────────────────────────────────────────
 export const TopBar = memo(function TopBar({ userName, isDark, isNight = false, isLight = false, onToggleTheme, onRefresh, title = 'Dashboard', onMenuToggle, menuOpen }: {
   userName: string; isDark: boolean; isNight?: boolean; isLight?: boolean;
-  onToggleTheme: () => void; onRefresh?: () => void; title?: string; onMenuToggle?: () => void; menuOpen?: boolean;
+  onToggleTheme: () => void; onRefresh?: () => void | Promise<unknown>; title?: string; onMenuToggle?: () => void; menuOpen?: boolean;
 }) {
   const initial = userName?.[0]?.toUpperCase() || 'G';
+  const [refreshing, setRefreshing] = useState(false);
   return (
     <div className="flex items-center gap-3 sticky top-0 z-40 shrink-0 backdrop-blur-lg h-[60px] px-5 bg-[color:var(--topbar-bg)] border-b border-[color:var(--border)] text-[color:var(--text)]">
       {onMenuToggle && (
@@ -604,10 +623,13 @@ export const TopBar = memo(function TopBar({ userName, isDark, isNight = false, 
       </button>
       {onRefresh && (
         <button
-          onClick={onRefresh}
+          onClick={() => { const r = onRefresh() as unknown; if (r && typeof (r as Promise<unknown>).then === 'function') { setRefreshing(true); (r as Promise<unknown>).then(() => setRefreshing(false), () => setRefreshing(false)); } }}
+          disabled={refreshing}
+          aria-busy={refreshing || undefined}
+          aria-label="Refresh"
           className="grid place-items-center rounded-lg border-none cursor-pointer shrink-0 w-[34px] h-[34px] text-[color:var(--muted)] bg-[color:var(--surface2)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors"
         >
-          <Icon name="refresh" size={17} />
+          {refreshing ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={17} />}
         </button>
       )}
       <NotificationBell />
@@ -1101,21 +1123,11 @@ export function PageShell({ children, title }: { children: React.ReactNode; titl
 }
 
 // ─── Btn ──────────────────────────────────────────────────────
-export const Btn = memo(function Btn({
-  children, onClick, variant = 'primary', size = 'md',
-  disabled, loading, type = 'button', fullWidth, icon, className = '',
-}: {
-  children?: React.ReactNode;
-  onClick?: () => void;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
-  size?: 'sm' | 'md' | 'lg';
-  disabled?: boolean;
-  loading?: boolean;
-  type?: 'button' | 'submit' | 'reset';
-  fullWidth?: boolean;
-  icon?: React.ReactNode;
-  className?: string;
-}) {
+export type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
+export type BtnSize = 'sm' | 'md' | 'lg';
+
+/** Shared look for Btn and LinkBtn. Green buttons always carry white text. */
+export function btnClass(variant: BtnVariant = 'primary', size: BtnSize = 'md', fullWidth = false, extra = '') {
   const sizeClass = size === 'sm'
     ? 'h-[30px] px-2.5 text-xs'
     : size === 'lg'
@@ -1130,18 +1142,87 @@ export const Btn = memo(function Btn({
     outline:   'bg-transparent text-[color:var(--green)] border border-green-500/45 hover:bg-green-500/[0.07]',
   }[variant];
 
+  return `inline-flex items-center justify-center gap-2 cursor-pointer transition-all rounded-lg font-medium shrink-0 disabled:opacity-55 disabled:cursor-not-allowed no-underline ${sizeClass} ${variantClass} ${fullWidth ? 'w-full' : ''} ${extra}`;
+}
+
+/**
+ * Button. If `onClick` returns a promise the button shows a spinner (and ignores further clicks)
+ * until it settles, so every async action gets feedback without per-page loading state.
+ */
+export const Btn = memo(function Btn({
+  children, onClick, variant = 'primary', size = 'md',
+  disabled, loading, type = 'button', fullWidth, icon, className = '',
+}: {
+  children?: React.ReactNode;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<unknown>;
+  variant?: BtnVariant;
+  size?: BtnSize;
+  disabled?: boolean;
+  loading?: boolean;
+  type?: 'button' | 'submit' | 'reset';
+  fullWidth?: boolean;
+  icon?: React.ReactNode;
+  className?: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  const handle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const result = onClick?.(e) as unknown;
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      setPending(true);
+      (result as Promise<unknown>).then(
+        () => { if (mounted.current) setPending(false); },
+        () => { if (mounted.current) setPending(false); },
+      );
+    }
+  };
+
+  const busy = !!loading || pending;
+
   return (
     <button
       type={type}
-      onClick={onClick}
-      disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 cursor-pointer transition-all rounded-lg font-medium shrink-0 disabled:opacity-55 ${sizeClass} ${variantClass} ${fullWidth ? 'w-full' : ''} ${className}`}
+      onClick={onClick ? handle : undefined}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      className={btnClass(variant, size, fullWidth, className)}
     >
-      {loading ? <span className="spinner" /> : icon}
+      {busy ? <span className="spinner" aria-hidden="true" /> : icon}
       {children}
     </button>
   );
 });
+
+/** A link that looks like a button and shows a spinner while the next page loads. */
+export function LinkBtn({
+  href, children, variant = 'primary', size = 'md', fullWidth, icon, className = '',
+}: {
+  href: string; children?: React.ReactNode; variant?: BtnVariant; size?: BtnSize;
+  fullWidth?: boolean; icon?: React.ReactNode; className?: string;
+}) {
+  const pathname = usePathname();
+  const [pending, setPending] = useState(false);
+  useEffect(() => { setPending(false); }, [pathname]);
+
+  return (
+    <Link
+      href={href}
+      aria-busy={pending || undefined}
+      onClick={e => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;   // opening in a new tab
+        if (href.split('?')[0] !== pathname) setPending(true);
+        else e.preventDefault();
+      }}
+      className={btnClass(variant, size, fullWidth, `${className} ${pending ? 'pointer-events-none opacity-80' : ''}`)}
+    >
+      {pending ? <span className="spinner" aria-hidden="true" /> : icon}
+      {children}
+    </Link>
+  );
+}
+
 Btn.displayName = 'Btn';
 
 // ─── SectionCard ──────────────────────────────────────────────

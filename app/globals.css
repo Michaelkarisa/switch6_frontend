@@ -121,8 +121,8 @@ a{-webkit-tap-highlight-color:transparent}
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255,255,255,.25);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin .7s linear infinite;
   flex-shrink: 0;

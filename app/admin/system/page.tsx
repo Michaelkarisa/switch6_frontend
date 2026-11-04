@@ -1,7 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { PageShell, Icon } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { useQuery, patchQuery, optimistic } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { PageShell, Icon, Btn } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 import {
   adminGetHealth,
   adminClearCache,
@@ -27,28 +30,23 @@ function HealthDot({ ok }: { ok: boolean }) {
 export default function AdminSystemPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [health,  setHealth]  = useState<SystemHealthData | null>(null);
-  const [jobs,    setJobs]    = useState<Paginated<FailedJob> | null>(null);
-  const [loading, setLoading] = useState(true);
   const [notice,  setNotice]  = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [acting,  setActing]  = useState<string | null>(null);
-  const [jobPage, setJobPage] = useState(1);
+  const [jobPage, setJobPage] = useViewState('admin:system:jobpage', 1);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [h, j] = await Promise.all([
-        adminGetHealth(),
-        adminGetFailedJobs({ page: String(jobPage), per_page: '20' }),
-      ]);
-      setHealth(h);
-      setJobs(j);
-    } catch (e: any) {
-      setNotice({ type: 'error', text: e.message });
-    } finally { setLoading(false); }
-  }, [jobPage]);
+  // Health is live-ish data → short freshness window; failed jobs are cached per page.
+  const healthQ = useQuery('admin:health', adminGetHealth, { staleTime: 15_000 });
+  const jobsKey = `admin:jobs:${jobPage}`;
+  const jobsQ = useQuery(jobsKey, () => adminGetFailedJobs({ page: String(jobPage), per_page: '20' }), { staleTime: 15_000, keepPrevious: true });
+  const health: SystemHealthData | null = healthQ.data ?? null;
+  const jobs: Paginated<FailedJob> | null = jobsQ.data ?? null;
+  const loading = healthQ.isLoading || jobsQ.isLoading;
+  const load = () => Promise.all([healthQ.refetch(), jobsQ.refetch()]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const e = healthQ.error ?? jobsQ.error;
+    if (e) setNotice({ type: 'error', text: e.message });
+  }, [healthQ.error, jobsQ.error]);
 
   const showNotice = (type: 'success' | 'error', text: string) => {
     setNotice({ type, text });
@@ -64,17 +62,28 @@ export default function AdminSystemPage() {
 
   const handleRetryJob = async (id: number) => {
     setActing(`job-${id}`);
-    try { await adminRetryJob(id); showNotice('success', `Job #${id} queued for retry`); load(); }
-    catch (e: any) { showNotice('error', e.message); }
-    finally { setActing(null); }
+    // Optimistic: the job leaves the failed list at once; it returns if the retry can't be queued.
+    const r = await optimistic({
+      apply: () => patchQuery<Paginated<FailedJob>>(jobsKey, p => ({ ...p, data: p.data.filter(j => j.id !== id) })),
+      run: () => adminRetryJob(id),
+      invalidate: ['admin:jobs', 'admin:health'],
+      quiet: true,
+    });
+    showNotice(r.ok ? 'success' : 'error', r.ok ? `Job #${id} queued for retry` : r.message);
+    setActing(null);
   };
 
   const handleFlushJobs = async () => {
     if (!confirm('Flush ALL failed jobs?')) return;
     setActing('flush');
-    try { await adminFlushFailedJobs(); showNotice('success', 'All failed jobs flushed'); load(); }
-    catch (e: any) { showNotice('error', e.message); }
-    finally { setActing(null); }
+    const r = await optimistic({
+      apply: () => patchQuery<Paginated<FailedJob>>(jobsKey, p => ({ ...p, data: [], meta: p.meta ? { ...p.meta, total: 0 } : p.meta })),
+      run: () => adminFlushFailedJobs(),
+      invalidate: ['admin:jobs', 'admin:health'],
+      quiet: true,
+    });
+    showNotice(r.ok ? 'success' : 'error', r.ok ? 'All failed jobs flushed' : r.message);
+    setActing(null);
   };
 
   const failedJobs = jobs?.data ?? [];
@@ -92,10 +101,7 @@ export default function AdminSystemPage() {
 
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">System</h1>
-          <button onClick={load}
-            className="flex items-center gap-2 px-4 h-9 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] font-medium text-[color:var(--text)] cursor-pointer hover:bg-[color:var(--surface3)] transition-colors">
-            <Icon name="refresh" size={14} /> Refresh
-          </button>
+          <Btn variant="secondary" loading={healthQ.isFetching || jobsQ.isFetching} icon={<Icon name="refresh" size={14} />} onClick={load}>Refresh</Btn>
         </div>
 
         {notice && (
@@ -230,17 +236,9 @@ export default function AdminSystemPage() {
             )}
 
             {meta && meta.last_page > 1 && (
-              <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-                <span className="text-[12px] text-[color:var(--muted)]">
-                  Page {meta.current_page} of {meta.last_page} · {meta.total} jobs
-                </span>
-                <div className="flex gap-2">
-                  <button onClick={() => setJobPage(p => p - 1)} disabled={meta.current_page <= 1}
-                    className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">← Prev</button>
-                  <button onClick={() => setJobPage(p => p + 1)} disabled={meta.current_page >= meta.last_page}
-                    className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">Next →</button>
-                </div>
-              </div>
+              <Pagination onPrev={() => setJobPage(p => p - 1)} onNext={() => setJobPage(p => p + 1)} prevDisabled={meta.current_page <= 1} nextDisabled={meta.current_page >= meta.last_page} busy={jobsQ.isFetching}>
+                Page {meta.current_page} of {meta.last_page} · {meta.total} jobs
+              </Pagination>
             )}
           </div>
         </div>

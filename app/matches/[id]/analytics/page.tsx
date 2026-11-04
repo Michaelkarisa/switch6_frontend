@@ -11,6 +11,7 @@ import {
 import { PageShell } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
 import { ROLES, getMatchAnalytics, type MatchAnalyticsData } from '@/lib/api';
+import { useQuery, qk } from '@/lib/query';
 import {
   Users, Eye, Play, CheckCircle2, TrendingUp, Tv, ArrowLeft,
   RefreshCw, Clock, Globe,
@@ -190,32 +191,20 @@ export default function MatchAnalyticsPage() {
   const router   = useRouter();
   const matchId  = params.id as string;
 
-  const [data,    setData]    = useState<MatchAnalytics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
-  const [lastFetched, setLastFetched] = useState<Date | null>(null);
+  // Cached per match: reopening a match's analytics is instant; live matches refresh every 30s.
+  const q = useQuery(qk.matchAnalytics(matchId), () => getMatchAnalytics(matchId), { staleTime: 30_000 });
+  const data = (q.data as unknown as MatchAnalytics | undefined) ?? null;
+  const loading = q.isLoading || q.isFetching;
+  const error = q.error ? (q.error.message || 'Failed to load match analytics') : '';
+  const lastFetched = q.updatedAt ? new Date(q.updatedAt) : null;
+  const load = () => { q.refetch(); };
 
-  const load = async () => {
-    setLoading(true); setError('');
-    try {
-      const d = await getMatchAnalytics(matchId);
-      setData(d);
-      setLastFetched(new Date());
-    } catch (e: unknown) {
-      setError((e as Error).message ?? 'Failed to load match analytics');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, [matchId]);
-
-  // Live matches: auto-refresh every 30s
   useEffect(() => {
-    if (data?.overview.status !== 'live') return;
-    const interval = setInterval(load, 30_000);
+    if (data?.overview?.status !== 'live') return;
+    const interval = setInterval(() => { q.refetch(); }, 30_000);
     return () => clearInterval(interval);
-  }, [data?.overview.status]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.overview?.status, matchId]);
 
   // ── Derived data ──────────────────────────────────────────────
   const ov  = data?.overview;

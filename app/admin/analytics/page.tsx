@@ -8,7 +8,8 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
 } from 'recharts';
-import { PageShell, Icon } from '@/components/ui';
+import { PageShell, Icon, Btn } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 import {
   adminGetAuditLogs,
   adminGetRevenue,
@@ -22,6 +23,8 @@ import {
   type AdminDeviceAnalyticsData, type AdminLogAnalyticsData,
   type Paginated,
 } from '@/lib/api';
+import { useQuery } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
 import { useRoleGuard }    from '@/lib/auth';
 import { ROLES }           from '@/lib/api';
 import {
@@ -1008,58 +1011,43 @@ function LogCharts({ data, loading }: { data: AdminLogAnalyticsData | null; load
 export default function AdminAnalyticsPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [tab,  setTab]  = useState<Tab>('revenue');
-  const [days, setDays] = useState(30);
-
-  // Data slices
-  const [revenue,      setRevenue]      = useState<RevenueRow[]>([]);
-  const [growth,       setGrowth]       = useState<UserGrowthRow[]>([]);
-  const [matchData,    setMatchData]    = useState<AdminMatchAnalyticsData | null>(null);
-  const [adData,       setAdData]       = useState<AdminAdPerformanceData | null>(null);
-  const [deviceData,   setDeviceData]   = useState<AdminDeviceAnalyticsData | null>(null);
-  const [logData,      setLogData]      = useState<AdminLogAnalyticsData | null>(null);
-  const [audit,        setAudit]        = useState<Paginated<AuditLogRow> | null>(null);
-
-  const [loading,      setLoading]      = useState(true);
-  const [error,        setError]        = useState('');
+  // Tab, period and audit filters are remembered; each tab/period combination is cached.
+  const [tab,  setTab]  = useViewState<Tab>('admin:analytics:tab', 'revenue');
+  const [days, setDays] = useViewState('admin:analytics:days', 30);
 
   // Audit filters
-  const [auditPage,        setAuditPage]        = useState(1);
-  const [auditModuleInput, setAuditModuleInput] = useState('');
-  const [auditActionInput, setAuditActionInput] = useState('');
+  const [auditPage,        setAuditPage]        = useViewState('admin:analytics:auditpage', 1);
+  const [auditModuleInput, setAuditModuleInput] = useViewState('admin:analytics:auditmodule', '');
+  const [auditActionInput, setAuditActionInput] = useViewState('admin:analytics:auditaction', '');
   const [selectedLog,      setSelectedLog]      = useState<AuditLogRow | null>(null);
   const auditModule = useDebounce(auditModuleInput);
   const auditAction = useDebounce(auditActionInput);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      if (tab === 'revenue') {
-        setRevenue(await adminGetRevenue(days));
-      } else if (tab === 'growth') {
-        setGrowth(await adminGetUserGrowth(days));
-      } else if (tab === 'matches') {
-        setMatchData(await adminGetMatchAnalytics(days));
-      } else if (tab === 'ads') {
-        setAdData(await adminGetAdPerformance(days));
-      } else if (tab === 'devices') {
-        setDeviceData(await adminGetDeviceAnalytics(days));
-      } else if (tab === 'logs') {
-        setLogData(await adminGetLogAnalytics(days));
-      } else if (tab === 'audit') {
-        const params: Record<string, string> = { page: String(auditPage), per_page: '50' };
-        if (auditModule) params.module = auditModule;
-        if (auditAction) params.action = auditAction;
-        setAudit(await adminGetAuditLogs(params));
-      }
-    } catch (e: unknown) {
-      setError((e as Error).message ?? 'An unexpected error occurred');
-    } finally {
-      setLoading(false);
-    }
-  }, [tab, days, auditPage, auditModule, auditAction]);
+  // One cached query per tab (only the open tab loads).
+  const opts = (t: Tab) => ({ enabled: tab === t, staleTime: 60_000, keepPrevious: true });
+  const revenueQ = useQuery(`admin:analytics:revenue:${days}`, () => adminGetRevenue(days), opts('revenue'));
+  const growthQ  = useQuery(`admin:analytics:growth:${days}`,  () => adminGetUserGrowth(days), opts('growth'));
+  const matchesQ = useQuery(`admin:analytics:matches:${days}`, () => adminGetMatchAnalytics(days), opts('matches'));
+  const adsQ     = useQuery(`admin:analytics:ads:${days}`,     () => adminGetAdPerformance(days), opts('ads'));
+  const devicesQ = useQuery(`admin:analytics:devices:${days}`, () => adminGetDeviceAnalytics(days), opts('devices'));
+  const logsQ    = useQuery(`admin:analytics:logs:${days}`,    () => adminGetLogAnalytics(days), opts('logs'));
+  const auditParams: Record<string, string> = { page: String(auditPage), per_page: '50' };
+  if (auditModule) auditParams.module = auditModule;
+  if (auditAction) auditParams.action = auditAction;
+  const auditQ = useQuery(`admin:analytics:audit:${new URLSearchParams(auditParams).toString()}`, () => adminGetAuditLogs(auditParams), opts('audit'));
 
-  useEffect(() => { load(); }, [load]);
+  const revenue:    RevenueRow[]                         = revenueQ.data ?? [];
+  const growth:     UserGrowthRow[]                      = growthQ.data ?? [];
+  const matchData:  AdminMatchAnalyticsData | null       = matchesQ.data ?? null;
+  const adData:     AdminAdPerformanceData | null        = adsQ.data ?? null;
+  const deviceData: AdminDeviceAnalyticsData | null      = devicesQ.data ?? null;
+  const logData:    AdminLogAnalyticsData | null         = logsQ.data ?? null;
+  const audit:      Paginated<AuditLogRow> | null        = auditQ.data ?? null;
+
+  const active = ({ revenue: revenueQ, growth: growthQ, matches: matchesQ, ads: adsQ, devices: devicesQ, logs: logsQ, audit: auditQ } as Record<string, { isLoading: boolean; isFetching: boolean; error: Error | null; refetch: () => Promise<void> }>)[tab];
+  const loading = !!active?.isLoading;
+  const error = active?.error ? (active.error.message || 'An unexpected error occurred') : '';
+  const load = () => active?.refetch() ?? Promise.resolve();
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && selectedLog) setSelectedLog(null); };
@@ -1088,10 +1076,7 @@ export default function AdminAnalyticsPage() {
 
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Analytics</h1>
-          <button type="button" onClick={load} aria-label="Refresh"
-            className="flex items-center gap-2 px-4 h-9 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] font-medium cursor-pointer hover:bg-[color:var(--surface3)] transition-colors">
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
-          </button>
+          <Btn variant="secondary" loading={!!active?.isFetching} icon={<RefreshCw size={14} />} onClick={load}>Refresh</Btn>
         </div>
 
         {/* Tabs */}
@@ -1194,17 +1179,9 @@ export default function AdminAnalyticsPage() {
                       </table>
                     </div>
                     {audit.meta.last_page > 1 && (
-                      <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-                        <span className="text-[12px] text-[color:var(--muted)]">
-                          Page {audit.meta.current_page} of {audit.meta.last_page} · {audit.meta.total} entries
-                        </span>
-                        <div className="flex gap-2">
-                          <button type="button" onClick={() => setAuditPage(p => Math.max(1, p-1))} disabled={audit.meta.current_page <= 1}
-                            className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">← Prev</button>
-                          <button type="button" onClick={() => setAuditPage(p => p+1)} disabled={audit.meta.current_page >= audit.meta.last_page}
-                            className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">Next →</button>
-                        </div>
-                      </div>
+                      <Pagination onPrev={() => setAuditPage(p => Math.max(1, p-1))} onNext={() => setAuditPage(p => p+1)} prevDisabled={audit.meta.current_page <= 1} nextDisabled={audit.meta.current_page >= audit.meta.last_page} busy={auditQ.isFetching}>
+                Page {audit.meta.current_page} of {audit.meta.last_page} · {audit.meta.total} entries
+              </Pagination>
                     )}
                   </>
                 )}

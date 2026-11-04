@@ -4,6 +4,9 @@ import { useState, useRef } from 'react';
 import { Home, Plane, Trophy, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { PageShell, Icon } from '@/components/ui';
+import { invalidateQueries } from '@/lib/query';
+import { searchClubsCached, searchLeaguesCached, searchRefereesCached } from '@/lib/queries';
+import { refreshListsIfLoaded } from '@/lib/management-store';
 import { useRoleGuard } from '@/lib/auth';
 import {
   UserPrefs,
@@ -91,7 +94,7 @@ export default function CreateMatchPage() {
 
     searchTimeout.current = setTimeout(async () => {
       try {
-        setClubResults(await searchClubs(q));
+        setClubResults(await searchClubsCached(q));
       } catch {
         setClubResults([]);
       } finally {
@@ -109,7 +112,7 @@ export default function CreateMatchPage() {
 
     searchTimeout.current = setTimeout(async () => {
       try {
-        setRefResults(await searchReferees(q));
+        setRefResults(await searchRefereesCached(q));
       } catch {
         setRefResults([]);
       } finally {
@@ -127,7 +130,7 @@ export default function CreateMatchPage() {
 
     searchTimeout.current = setTimeout(async () => {
       try {
-        setLeagueResults(await searchLeagues(q));
+        setLeagueResults(await searchLeaguesCached(q));
       } catch {
         setLeagueResults([]);
       } finally {
@@ -146,6 +149,8 @@ export default function CreateMatchPage() {
         stadium: newClubStadium,
         logo_url: newClubUrl,
       });
+      // New club exists now: cached searches and the management lists must include it.
+      invalidateQueries('search:clubs'); refreshListsIfLoaded();
       if (clubTarget === 'home') setHomeClub(club);
       if (clubTarget === 'away') setAwayClub(club);
       setShowNewClub(false);
@@ -167,6 +172,7 @@ export default function CreateMatchPage() {
     setSavingRef(true);
     try {
       setReferee(await addReferee({ name: newRefName }));
+      invalidateQueries('search:referees');
       setShowNewRef(false);
       setNewRefName('');
       setRefQuery('');
@@ -183,6 +189,7 @@ export default function CreateMatchPage() {
     setSavingLeague(true);
     try {
       setLeague(await addLeague({ name: newLeagueName, type: 'League' }));
+      invalidateQueries('search:leagues'); refreshListsIfLoaded();
       setShowNewLeague(false);
       setNewLeagueName('');
       setLeagueQuery('');
@@ -218,6 +225,7 @@ export default function CreateMatchPage() {
         home_formation: homeFormation,
         away_formation: awayFormation,
       });
+      invalidateQueries('matches'); invalidateQueries('dashboard'); // the matches list and dashboard pick up the new match
       setSuccess('Match created successfully!');
       setTimeout(() => router.push('/matches'), 1500);
     } catch (e: any) {

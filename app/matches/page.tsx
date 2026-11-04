@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PageShell, MatchesListSkeleton, EmptyState, StatusBadge, Icon } from '@/components/ui';
 import { UserPrefs, getMatchesByAuthorId, getReceivedSharedLineups, importSharedLineup, deleteSharedLineup, type MatchData, type ShareLineupData } from '@/lib/api';
+import { useQuery, qk, patchQuery, optimistic, invalidateQueries } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
 import { useRoleGuard, usePermissions } from '@/lib/auth';
 import { ROLES } from '@/lib/api';
 import { ImageIcon } from 'lucide-react';
@@ -53,27 +55,28 @@ export default function MatchesPage() {
   const router = useRouter();
   const can    = usePermissions();
 
-  const [allMatches, setAllMatches] = useState<MatchData[]>([]);
-  const [loading,    setLoading]    = useState(true);
-  const [filter,     setFilter]     = useState('all');
-  const [search,     setSearch]     = useState('');
-  const [page,       setPage]       = useState(1);
+  // Filter / search / page are remembered, so coming back from a match restores the list as you left it.
+  const [filter, setFilter] = useViewState('matches:filter', 'all');
+  const [search, setSearch] = useViewState('matches:search', '');
+  const [page,   setPage]   = useViewState('matches:page', 1);
+  const changeFilter = (f: string) => { setFilter(f); setPage(1); };
+  const changeSearch = (v: string) => { setSearch(v); setPage(1); };
 
-  // Shared lineups
-  const [sharedOpen,    setSharedOpen]    = useState(false);
-  const [sharedLoading, setSharedLoading] = useState(false);
-  const [sharedLineups, setSharedLineups] = useState<ShareLineupData[]>([]);
-  const [importingId,   setImportingId]   = useState<string | null>(null);
-  const [importTarget,  setImportTarget]  = useState('');
+  // Cached + shared with the dashboard — no request when it's already loaded.
+  const uid = typeof window === 'undefined' ? null : UserPrefs.get()?.id ?? null;
+  const matchesQ = useQuery(uid ? qk.myMatches(uid) : null, () => getMatchesByAuthorId(uid!), { staleTime: 60_000 });
+  const allMatches = useMemo(() => Object.values(matchesQ.data ?? {}), [matchesQ.data]);
+  const loading = !uid || matchesQ.isLoading;
 
-  useEffect(() => {
-    const user = UserPrefs.get();
-    if (!user) { router.replace('/login'); return; }
-    getMatchesByAuthorId(user.id)
-      .then(d => setAllMatches(Object.values(d ?? {})))
-      .catch(() => setAllMatches([]))
-      .finally(() => setLoading(false));
-  }, [router]);
+  // Shared lineups (only fetched once the panel is opened, then cached)
+  const [sharedOpen,   setSharedOpen]   = useState(false);
+  const sharedQ = useQuery(qk.sharedLineups(), getReceivedSharedLineups, { enabled: sharedOpen, staleTime: 60_000 });
+  const sharedLoading = sharedOpen && sharedQ.isLoading;
+  const sharedLineups: ShareLineupData[] = sharedQ.data ?? [];
+  const [importingId,  setImportingId]  = useState<string | null>(null);
+  const [importTarget, setImportTarget] = useState('');
+
+  useEffect(() => { if (!UserPrefs.get()) router.replace('/login'); }, [router]);
 
   const filtered = useMemo(() => allMatches.filter(m => {
     const matchesFilter = filter === 'all' || m.status?.toLowerCase() === filter;
@@ -87,8 +90,6 @@ export default function MatchesPage() {
   const currentPage = Math.min(page, totalPages);
   const paginated   = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  useEffect(() => { setPage(1); }, [filter, search]);
-
   const shareToWhatsApp = (match: MatchData) => {
     const hs = match.homeTeam?.goals ?? '–';
     const as_ = match.awayTeam?.goals ?? '–';
@@ -96,14 +97,7 @@ export default function MatchesPage() {
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
-  const loadSharedLineups = () => {
-    setSharedOpen(true);
-    setSharedLoading(true);
-    getReceivedSharedLineups()
-      .then(setSharedLineups)
-      .catch(() => setSharedLineups([]))
-      .finally(() => setSharedLoading(false));
-  };
+  const loadSharedLineups = () => setSharedOpen(true);
 
   // Only matches the recipient owns that actually field the shared club —
   // mirrors the backend's own validation so the picker can't offer an
@@ -116,6 +110,7 @@ export default function MatchesPage() {
     setImportingId(share.id);
     try {
       await importSharedLineup(share.id, importTarget);
+      invalidateQueries('match'); // the target match's lineup just changed
       const target = allMatches.find(m => m.id === importTarget);
       setSharedOpen(false);
       router.push(`/matches/${target?.slug ?? importTarget}/lineup`);
@@ -127,14 +122,13 @@ export default function MatchesPage() {
     }
   };
 
-  const handleDismissShare = async (share: ShareLineupData) => {
-    try {
-      await deleteSharedLineup(share.id);
-      setSharedLineups(prev => prev.filter(s => s.id !== share.id));
-    } catch {
-      // no-op — leave it in the list if the delete failed
-    }
-  };
+  // Optimistic: the card disappears at once; it comes back (with a message) if the server refuses.
+  const handleDismissShare = (share: ShareLineupData) =>
+    optimistic({
+      apply: () => patchQuery<ShareLineupData[]>(qk.sharedLineups(), list => list.filter(s => s.id !== share.id)),
+      run: () => deleteSharedLineup(share.id),
+      failureMessage: 'Couldn’t dismiss that shared lineup — it was restored.',
+    });
 
   return (
     <PageShell title="Matches">
@@ -167,14 +161,14 @@ export default function MatchesPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative flex items-center">
             <span className="absolute left-3 text-[color:var(--faint)]"><Icon name="search" size={14} /></span>
-            <input value={search} onChange={e => setSearch(e.target.value)}
+            <input value={search} onChange={e => changeSearch(e.target.value)}
               placeholder="Search matches…"
               className="h-9 w-full pl-9 pr-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none sm:w-56" />
           </div>
           {/* Filter pills: scrollable row on mobile */}
           <div className="flex gap-1 overflow-x-auto p-1 bg-[color:var(--surface2)] rounded-xl scrollbar-none">
             {FILTERS.map(f => (
-              <button key={f.key} onClick={() => setFilter(f.key)}
+              <button key={f.key} onClick={() => changeFilter(f.key)}
                 className={`whitespace-nowrap px-3 h-7 rounded-lg text-[12px] font-medium cursor-pointer border-none transition-all ${filter === f.key ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
                 {f.label}
               </button>

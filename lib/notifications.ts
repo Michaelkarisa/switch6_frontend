@@ -1,6 +1,8 @@
 // ─── Notification System — Laravel Reverb (WebSocket) ────────────────────────
 'use client';
 
+import { invalidateQueries, qk } from './query';
+
 export type NotificationType = 'live' | 'match' | 'alert' | 'info' | 'success';
 
 export interface AppNotification {
@@ -187,6 +189,15 @@ export async function startReverbListener(userId: string): Promise<() => void> {
     .private(`App.Models.User.${userId}`)
     .notification((payload: LaravelNotificationPayload) => {
       console.log('[Reverb] notification received:', payload);
+
+      // Server pushed something: anything cached about matches / revenue may now be out of date.
+      invalidateQueries('matches');
+      invalidateQueries('revenue');
+      invalidateQueries('dashboard');
+      if (payload.match_id) {
+        invalidateQueries(qk.match(String(payload.match_id)));
+        invalidateQueries(qk.matchAnalytics(String(payload.match_id)));
+      }
 
       pushNotification({
         type   : resolveType(payload),

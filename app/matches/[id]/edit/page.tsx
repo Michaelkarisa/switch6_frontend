@@ -1,9 +1,10 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { PageShell } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
-import { getMatchById, updateMatch, type UpdateMatchPayload, type MatchData, ROLES } from '@/lib/api';
+import { UserPrefs, getMatchById, updateMatch, type UpdateMatchPayload, type MatchData, ROLES } from '@/lib/api';
+import { useQuery, qk, patchQuery, combineUndo, optimistic } from '@/lib/query';
 
 const SH = 'animate-shimmer bg-[length:200%_100%] bg-gradient-to-r from-black/[0.03] via-black/[0.07] to-black/[0.03] rounded-md shrink-0';
 const STATUSES = ['upcoming', 'scheduled', 'live', 'finished'];
@@ -17,8 +18,9 @@ export default function EditMatchPage() {
   const router  = useRouter();
   const matchId = params.id as string;
 
-  const [match,     setMatch]     = useState<any>(null);
-  const [loading,   setLoading]   = useState(true);
+  const q = useQuery(qk.match(matchId), () => getMatchById(matchId), { staleTime: 30_000 });
+  const match: any = q.data ?? null;
+  const loading = q.isLoading;
   const [saving,    setSaving]    = useState(false);
   const [status,    setStatus]    = useState('');
   const [venue,     setVenue]     = useState('');
@@ -26,34 +28,48 @@ export default function EditMatchPage() {
   const [time,      setTime]      = useState('');
   const [homeGoals, setHomeGoals] = useState(0);
   const [awayGoals, setAwayGoals] = useState(0);
-  const [error,     setError]     = useState('');
+  const [saveError, setError]     = useState('');
+  const fetchError = q.error && !q.data ? q.error.message : '';
+  const error = saveError || fetchError;
   const [success,   setSuccess]   = useState('');
   
+  // Fill the form once from the (cached) match; later background refreshes don't overwrite what you're typing.
+  const seeded = useRef<string | null>(null);
   useEffect(() => {
-    getMatchById(matchId)
-      .then((m: MatchData) => {
-        setMatch(m);
-        setStatus(m.status || 'upcoming');
-        setVenue(m.stadium || '');
-        if (m.date) setDate(m.date.split('T')[0] || m.date);
-        if (m.time) setTime(m.time);
-        setHomeGoals(m.homeTeam?.goals ?? 0);
-        setAwayGoals(m.awayTeam?.goals ?? 0);
-      })
-      .catch((e: any) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [matchId]);
+    const m = q.data as MatchData | undefined;
+    if (!m || seeded.current === matchId) return;
+    seeded.current = matchId;
+    setStatus(m.status || 'upcoming');
+    setVenue(m.stadium || '');
+    if (m.date) setDate(m.date.split('T')[0] || m.date);
+    if (m.time) setTime(m.time);
+    setHomeGoals(m.homeTeam?.goals ?? 0);
+    setAwayGoals(m.awayTeam?.goals ?? 0);
+  }, [q.data, matchId]);
 
   const handleSave = async () => {
     setSaving(true); setError('');
-    try {
-      const payload: UpdateMatchPayload = { status: status as MatchData['status'], venue, date, time, home_score: homeGoals, away_score: awayGoals };
-      await updateMatch(match.id, payload);
-      setSuccess('Match updated!');
-      setTimeout(() => router.push('/matches'), 1500);
-    } catch (e: any) {
-      setError(e.message);
-    } finally { setSaving(false); }
+    const payload: UpdateMatchPayload = { status: status as MatchData['status'], venue, date, time, home_score: homeGoals, away_score: awayGoals };
+    const uid = UserPrefs.get()?.id;
+
+    // Optimistic: this match's cache and the matches list update immediately (so the list is already
+    // right when you return to it); both revert if the server refuses. The error shows here, form intact.
+    const patch = (m: MatchData): MatchData => ({
+      ...m, status: payload.status as MatchData['status'], stadium: venue, date, time,
+      homeTeam: { ...m.homeTeam, goals: homeGoals }, awayTeam: { ...m.awayTeam, goals: awayGoals },
+    });
+    const r = await optimistic({
+      apply: () => combineUndo(
+        patchQuery<MatchData>(qk.match(matchId), patch),
+        uid ? patchQuery<Record<string, MatchData>>(qk.myMatches(uid), all => (all[match.id] ? { ...all, [match.id]: patch(all[match.id]) } : all)) : () => {},
+      ),
+      run: () => updateMatch(match.id, payload),
+      invalidate: ['matches', qk.matchAnalytics(matchId)],
+      quiet: true,
+    });
+    setSaving(false);
+    if (r.ok) { setSuccess('Match updated!'); setTimeout(() => router.push('/matches'), 600); }
+    else setError(r.message);
   };
 
   if (loading) return (

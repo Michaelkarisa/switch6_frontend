@@ -1,7 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, patchQuery, optimistic } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { withoutItem } from '@/lib/paged';
 import { PageShell, Icon, StatusBadge } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 
 import { useRoleGuard } from '@/lib/auth';
 
@@ -25,69 +29,48 @@ type Filter = { status: string; author_id: string; from: string; to: string; pag
 export default function AdminMatchesPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [tab,        setTab]        = useState<Tab>('active');
-  const [result,     setResult]     = useState<Paginated<MatchData> | null>(null);
-  const [users,      setUsers]      = useState<AdminUserData[]>([]);
-  const [loading,    setLoading]    = useState(true);
-  const [error,      setError]      = useState('');
-  const [acting,     setActing]     = useState<string | null>(null);
-  const [filter,     setFilter]     = useState<Filter>({ status: '', author_id: '', from: '', to: '', page: 1 });
-  const [reassign,   setReassign]   = useState<{ matchId: string; newAuthorId: string } | null>(null);
-  const [confirm,    setConfirm]    = useState<{ matchId: string; action: 'softDelete' | 'force' | 'restore' } | null>(null);
+  // Tab + filters remembered; every page of results cached.
+  const [tab,    setTab]    = useViewState<Tab>('admin:matches:tab', 'active');
+  const [filter, setFilter] = useViewState<Filter>('admin:matches:filter', { status: '', author_id: '', from: '', to: '', page: 1 });
+  const [actionError, setError] = useState('');
+  const [acting,   setActing]   = useState<string | null>(null);
+  const [reassign, setReassign] = useState<{ matchId: string; newAuthorId: string } | null>(null);
+  const [confirm,  setConfirm]  = useState<{ matchId: string; action: 'softDelete' | 'force' | 'restore' } | null>(null);
 
-  const load = useCallback(async (f: Filter, t: Tab) => {
-    setLoading(true); setError('');
-    try {
-      const params: Record<string, string> = { page: String(f.page), per_page: '20' };
-      if (f.status)    params.status    = f.status;
-      if (f.author_id) params.author_id = f.author_id;
-      if (f.from)      params.from      = f.from;
-      if (f.to)        params.to        = f.to;
-      if (t === 'trash') {
-        setResult(await adminGetTrashedMatches(params));
-      } else {
-        setResult(await adminGetMatches(params));
-      }
-    } catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
-  }, []);
+  const params: Record<string, string> = { page: String(filter.page), per_page: '20' };
+  if (filter.status)    params.status    = filter.status;
+  if (filter.author_id) params.author_id = filter.author_id;
+  if (filter.from)      params.from      = filter.from;
+  if (filter.to)        params.to        = filter.to;
+  const key = `admin:matches:${tab}:${new URLSearchParams(params).toString()}`;
+  const q = useQuery(key, () => (tab === 'trash' ? adminGetTrashedMatches(params) : adminGetMatches(params)), { staleTime: 30_000, keepPrevious: true });
+  const result: Paginated<MatchData> | null = q.data ?? null;
+  const loading = q.isLoading;
+  const error = actionError || (q.error ? q.error.message : '');
 
-  useEffect(() => { load(filter, tab); }, [filter, tab, load]);
+  // Broadcasters for the "reassign" picker — rarely changes, cached for a while.
+  const usersQ = useQuery('admin:users:broadcasters', () => adminGetUsers({ role: 'broadcaster', per_page: '100' }), { staleTime: 5 * 60_000 });
+  const users: AdminUserData[] = usersQ.data?.data ?? [];
 
-  useEffect(() => {
-    adminGetUsers({ role: 'broadcaster', per_page: '100' })
-      .then(r => setUsers(r.data))
-      .catch(() => {});
-  }, []);
-
-  // Soft delete (move to trash)
-  const handleSoftDelete = async (matchId: string) => {
-    setActing(matchId);
-    try { await adminSoftDeleteMatch(matchId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
+  /** Optimistic row change: apply now, call the server, undo + show the error if it refuses. */
+  const act = async (id: string, apply: () => () => void, call: () => Promise<unknown>) => {
+    setActing(id); setError('');
+    const r = await optimistic({ apply, run: call, invalidate: ['admin:matches', 'matches'], quiet: true });
+    if (!r.ok) setError(r.message);
+    setActing(null); setConfirm(null);
   };
+  const dropRow = (id: string) => patchQuery<Paginated<MatchData>>(key, p => withoutItem(p, id));
 
-  const handleRestore = async (matchId: string) => {
-    setActing(matchId);
-    try { await adminRestoreMatch(matchId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
-
-  const handleForceDelete = async (matchId: string) => {
-    setActing(matchId);
-    try { await adminForceDeleteMatch(matchId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
+  // Soft delete (move to trash), restore, force delete: the row leaves this list immediately.
+  const handleSoftDelete   = (id: string) => act(id, () => dropRow(id), () => adminSoftDeleteMatch(id));
+  const handleRestore      = (id: string) => act(id, () => dropRow(id), () => adminRestoreMatch(id));
+  const handleForceDelete  = (id: string) => act(id, () => dropRow(id), () => adminForceDeleteMatch(id));
 
   const handleReassign = async () => {
     if (!reassign?.matchId || !reassign.newAuthorId) return;
-    setActing(reassign.matchId);
-    try { await adminReassignMatch(reassign.matchId, reassign.newAuthorId); load(filter, tab); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setReassign(null); }
+    const { matchId, newAuthorId } = reassign;
+    setReassign(null);
+    await act(matchId, () => () => {}, () => adminReassignMatch(matchId, newAuthorId));
   };
 
   const matches = result?.data ?? [];
@@ -221,15 +204,9 @@ export default function AdminMatchesPage() {
           </div>
 
           {meta && meta.last_page > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-              <span className="text-[12px] text-[color:var(--muted)]">Page {meta.current_page} of {meta.last_page}</span>
-              <div className="flex gap-2">
-                <button onClick={() => setFilter(f => ({ ...f, page: f.page - 1 }))} disabled={meta.current_page <= 1}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">← Prev</button>
-                <button onClick={() => setFilter(f => ({ ...f, page: f.page + 1 }))} disabled={meta.current_page >= meta.last_page}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">Next →</button>
-              </div>
-            </div>
+            <Pagination onPrev={() => setFilter(f => ({ ...f, page: f.page - 1 }))} onNext={() => setFilter(f => ({ ...f, page: f.page + 1 }))} prevDisabled={meta.current_page <= 1} nextDisabled={meta.current_page >= meta.last_page} busy={q.isFetching}>
+                Page {meta.current_page} of {meta.last_page}
+              </Pagination>
           )}
         </div>
 

@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { Icon, PageShell } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
+import { useQuery, qk, patchQuery, optimistic, invalidateQueries, ensureQuery } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
 import {
   UserPrefs, getMatchesByAuthorId, isBroadcaster, isAdvertiser, getClubs,
   getAdvertisements, createAdvertisement, deleteAdvertisement,
@@ -125,10 +127,20 @@ const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(2)}%` : '0
 export default function AdvertisementPage() {
   useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [tab, setTab] = useState<Tab>(() => isAdvertiser() ? 'analytics' : 'campaign');
-  const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
-  const [selectedCampaign, setSelectedCampaign] = useState<AdCampaign | null>(null);
-  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  // Tab is remembered across navigation.
+  const [tab, setTab] = useViewState<Tab>('ads:tab', isAdvertiser() ? 'analytics' : 'campaign');
+
+  // Matches are shared with the dashboard / matches list; ads are cached here. Coming back is instant.
+  const uid = typeof window === 'undefined' ? null : UserPrefs.get()?.id ?? null;
+  const matchesQ = useQuery(uid ? qk.myMatches(uid) : null, () => getMatchesByAuthorId(uid!), { staleTime: 60_000 });
+  const adsQ = useQuery(uid ? 'ads:mine' : null, getAdvertisements, { staleTime: 60_000 });
+  const campaigns = useMemo(
+    () => mergeApiAds(buildCampaignsFromMatches(Object.values(matchesQ.data ?? {}) as MatchData[]), adsQ.data ?? []),
+    [matchesQ.data, adsQ.data]);
+  const [selectedId, setSelectedId] = useViewState<string | null>('ads:selected', null);
+  const selectedCampaign = campaigns.find(c => c.id === selectedId) ?? campaigns[0] ?? null;
+  const loadingAnalytics = !uid || matchesQ.isLoading || adsQ.isLoading;
+  const refreshingAnalytics = matchesQ.isFetching || adsQ.isFetching;
 
   const [selectedEventCount, setSelectedEventCount] = useState(1);
   const [selectedDuration, setSelectedDuration] = useState(30);
@@ -173,25 +185,8 @@ export default function AdvertisementPage() {
     window.setTimeout(() => setNotice(null), 3500);
   };
 
-  const loadData = useCallback(async () => {
-    const user = UserPrefs.get();
-    if (!user) return;
-    setLoadingAnalytics(true);
-    try {
-      const [matchRes, adsRes] = await Promise.allSettled([
-        getMatchesByAuthorId(user.id).then(d => Object.values(d ?? {}) as MatchData[]),
-        getAdvertisements(),
-      ]);
-      const matches = matchRes.status === 'fulfilled' ? matchRes.value : [];
-      const ads     = adsRes.status    === 'fulfilled' ? adsRes.value    : [];
-      const merged = mergeApiAds(buildCampaignsFromMatches(matches), ads);
-      setCampaigns(merged);
-      if (merged.length) setSelectedCampaign(merged[0]);
-    } catch { /* silently degrade */ }
-    finally { setLoadingAnalytics(false); }
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData]);
+  // Re-read ads and matches (button, and after creating / paying for / deleting a campaign).
+  const loadData = async () => { await Promise.all([adsQ.refetch(), matchesQ.refetch()]); };
 
   useEffect(() => {
     return () => {
@@ -300,8 +295,14 @@ export default function AdvertisementPage() {
   };
 
   const handleDeleteAd = async (ad: AdvertisementData) => {
-    try { await deleteAdvertisement(ad.id); showNotice('success', 'Advertisement deleted.'); await loadData(); }
-    catch (e: any) { showNotice('error', e.message || 'Delete failed.'); }
+    // Optimistic: the ad disappears at once and comes back if the server refuses.
+    const r = await optimistic({
+      apply: () => patchQuery<AdvertisementData[]>('ads:mine', list => list.filter(a => a.id !== ad.id)),
+      run: () => deleteAdvertisement(ad.id),
+      invalidate: ['ads'],
+      quiet: true,
+    });
+    showNotice(r.ok ? 'success' : 'error', r.ok ? 'Advertisement deleted.' : (r.message || 'Delete failed.'));
   };
 
   return (
@@ -369,9 +370,9 @@ export default function AdvertisementPage() {
           {tab === 'analytics' && (
             <motion.div key="analytics" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
               <div className="mb-3 flex items-center justify-end">
-                <button onClick={loadData} disabled={loadingAnalytics}
+                <button onClick={loadData} disabled={loadingAnalytics || refreshingAnalytics}
                   className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-2 text-xs font-semibold text-[var(--muted)] hover:text-[var(--text)] transition disabled:opacity-50">
-                  <RefreshCw size={13} className={loadingAnalytics ? 'animate-spin' : ''} /> Refresh
+                  <RefreshCw size={13} className={refreshingAnalytics ? 'animate-spin' : ''} /> Refresh
                 </button>
               </div>
               {loadingAnalytics ? (
@@ -385,7 +386,7 @@ export default function AdvertisementPage() {
               ) : (
                 <AnalyticsDashboard
                   campaigns={campaigns} selected={selectedCampaign}
-                  onSelect={setSelectedCampaign} totals={totals}
+                  onSelect={c => setSelectedId(c.id)} totals={totals}
                   onDeleteAd={handleDeleteAd}
                 />
               )}
@@ -1095,16 +1096,30 @@ function deadlineLabel(deadlineIso: string): string {
 type BasketEntry = BidEntry & { key: string; matchLabel: string };
 
 function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: string) => void }) {
-  // Filters
-  const [dateFilter, setDateFilter] = useState('');
-  const [stadiumFilter, setStadiumFilter] = useState('');
-  const [clubFilter, setClubFilter] = useState('');
-  const [clubs, setClubs] = useState<Club[]>([]);
+  // Filters are remembered, so coming back from another page restores what you were looking at.
+  const [dateFilter, setDateFilter] = useViewState('bid:date', '');
+  const [stadiumFilter, setStadiumFilter] = useViewState('bid:stadium', '');
+  const [clubFilter, setClubFilter] = useViewState('bid:club', '');
+  const clubsQ = useQuery('clubs:all', getClubs, { staleTime: 10 * 60_000 });
+  const clubs: Club[] = clubsQ.data ?? [];
 
-  // Matches + base prices
-  const [matches, setMatches] = useState<MatchData[]>([]);
-  const [loadingMatches, setLoadingMatches] = useState(true);
-  const [basePrices, setBasePrices] = useState<Record<BidPeriod, number>>({ before_match: 0, halftime: 0, fulltime: 0 });
+  // Debounce the text filter so each keystroke isn't a request; results are cached per filter combination.
+  const [debouncedStadium, setDebouncedStadium] = useState(stadiumFilter);
+  useEffect(() => { const t = setTimeout(() => setDebouncedStadium(stadiumFilter), 300); return () => clearTimeout(t); }, [stadiumFilter]);
+  const eligibleKey = `bid:eligible:${dateFilter}|${debouncedStadium.trim().toLowerCase()}|${clubFilter}`;
+  const eligibleQ = useQuery(eligibleKey, () => getBidEligibleMatches({
+    date: dateFilter || undefined,
+    stadium: debouncedStadium.trim() || undefined,
+    club_id: clubFilter || undefined,
+  }), { staleTime: 30_000, keepPrevious: true });
+  const matches: MatchData[] = eligibleQ.data ?? [];
+  const loadingMatches = eligibleQ.isLoading;
+
+  const pricesQ = useQuery('bid:base-prices', async () => {
+    const [b, h, f] = await Promise.all([getBidBasePrice('before_match'), getBidBasePrice('halftime'), getBidBasePrice('fulltime')]);
+    return { before_match: b, halftime: h, fulltime: f } as Record<BidPeriod, number>;
+  }, { staleTime: 10 * 60_000 });
+  const basePrices: Record<BidPeriod, number> = pricesQ.data ?? { before_match: 0, halftime: 0, fulltime: 0 };
 
   // Per-card bid amount inputs, keyed by `${matchId}:${period}`
   const [amountInputs, setAmountInputs] = useState<Record<string, string>>({});
@@ -1124,34 +1139,11 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
   // (they must outbid the current highest, not just meet the base price).
   const [auctionStatus, setAuctionStatus] = useState<Record<string, BidAuctionStatus>>({});
 
-  // My bids
-  const [myBids, setMyBids] = useState<MatchBidData[]>([]);
-  const [loadingMyBids, setLoadingMyBids] = useState(true);
-
-  useEffect(() => {
-    getClubs().then(setClubs).catch(() => setClubs([]));
-    Promise.all([getBidBasePrice('before_match'), getBidBasePrice('halftime'), getBidBasePrice('fulltime')])
-      .then(([b, h, f]) => setBasePrices({ before_match: b, halftime: h, fulltime: f }))
-      .catch(() => {});
-    refreshMyBids();
-  }, []);
-
-  const refreshMyBids = () => {
-    setLoadingMyBids(true);
-    getMyBids().then(setMyBids).catch(() => setMyBids([])).finally(() => setLoadingMyBids(false));
-  };
-
-  useEffect(() => {
-    setLoadingMatches(true);
-    const handle = setTimeout(() => {
-      getBidEligibleMatches({
-        date: dateFilter || undefined,
-        stadium: stadiumFilter.trim() || undefined,
-        club_id: clubFilter || undefined,
-      }).then(setMatches).catch(() => setMatches([])).finally(() => setLoadingMatches(false));
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [dateFilter, stadiumFilter, clubFilter]);
+  // My bids (cached; refreshed after submitting)
+  const myBidsQ = useQuery('bids:mine', getMyBids, { staleTime: 30_000 });
+  const myBids: MatchBidData[] = myBidsQ.data ?? [];
+  const loadingMyBids = myBidsQ.isLoading;
+  const refreshMyBids = () => { myBidsQ.refetch(); };
 
   const displayedMatches = matches;
 
@@ -1164,7 +1156,7 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
     Promise.all(
       displayedMatches.flatMap(m => periods.map(async period => {
         try {
-          const status = await getBidAuctionStatus(m.id, period);
+          const status = await ensureQuery(`bid:status:${m.id}:${period}`, () => getBidAuctionStatus(m.id, period), 15_000);
           return [`${m.id}:${period}`, status] as const;
         } catch {
           return null;
@@ -1256,6 +1248,8 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
       } finally {
         setAwaitingPayment(false);
         refreshMyBids();
+        invalidateQueries('bid:status');   // prices to beat have changed
+        invalidateQueries('revenue');
       }
     } catch (e: any) {
       onNotice('error', e.message || 'Could not submit bid campaign.');

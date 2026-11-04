@@ -1,7 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, patchQuery, optimistic, ensureQuery } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { withoutItem, mapItem } from '@/lib/paged';
 import { PageShell, Icon } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 
 import { useRoleGuard } from '@/lib/auth';
 
@@ -24,63 +28,40 @@ type Tab = 'active' | 'trash';
 export default function AdminAdvertisementsPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [tab,       setTab]       = useState<Tab>('active');
-  const [result,    setResult]    = useState<Paginated<AdvertisementData> | null>(null);
-  const [loading,   setLoading]   = useState(true);
-  const [error,     setError]     = useState('');
+  // Tab, status filter and page are remembered; each page of results is cached.
+  const [tab,    setTab]    = useViewState<Tab>('admin:ads:tab', 'active');
+  const [page,   setPage]   = useViewState('admin:ads:page', 1);
+  const [status, setStatus] = useViewState('admin:ads:status', '');
+  const [actionError, setError] = useState('');
   const [acting,    setActing]    = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<{ adId: string; data: AdAnalyticsData } | null>(null);
-  const [page,      setPage]      = useState(1);
-  const [status,    setStatus]    = useState('');
   const [confirm,   setConfirm]   = useState<{ adId: string; action: 'delete' | 'force' | 'restore' } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const params: Record<string, string> = { page: String(page), per_page: '20' };
-      if (status) params.status = status;
-      if (tab === 'trash') {
-        setResult(await adminGetTrashedAds(params));
-      } else {
-        setResult(await adminGetAdvertisements(params));
-      }
-    } catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
-  }, [page, status, tab]);
+  const params: Record<string, string> = { page: String(page), per_page: '20' };
+  if (status) params.status = status;
+  const key = `admin:ads:${tab}:${new URLSearchParams(params).toString()}`;
+  const q = useQuery(key, () => (tab === 'trash' ? adminGetTrashedAds(params) : adminGetAdvertisements(params)), { staleTime: 30_000, keepPrevious: true });
+  const result: Paginated<AdvertisementData> | null = q.data ?? null;
+  const loading = q.isLoading;
+  const error = actionError || (q.error ? q.error.message : '');
 
-  useEffect(() => { load(); }, [load]);
-
-  const handleSetStatus = async (adId: string, newStatus: string) => {
-    setActing(adId);
-    try { await adminSetAdStatus(adId, newStatus); load(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
+  /** Optimistic row change: apply now, call the server, undo + show the error if it refuses. */
+  const act = async (id: string, apply: () => () => void, call: () => Promise<unknown>) => {
+    setActing(id); setError('');
+    const r = await optimistic({ apply, run: call, invalidate: ['admin:ads', 'ads'], quiet: true });
+    if (!r.ok) setError(r.message);
+    setActing(null); setConfirm(null);
   };
+  const onPage = (fn: (p: Paginated<AdvertisementData>) => Paginated<AdvertisementData>) => patchQuery<Paginated<AdvertisementData>>(key, fn);
 
-  const handleDelete = async (adId: string) => {
-    setActing(adId);
-    try { await adminDeleteAd(adId); load(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
-
-  const handleRestore = async (adId: string) => {
-    setActing(adId);
-    try { await adminRestoreAd(adId); load(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
-
-  const handleForceDelete = async (adId: string) => {
-    setActing(adId);
-    try { await adminForceDeleteAd(adId); load(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); setConfirm(null); }
-  };
+  const handleSetStatus    = (id: string, newStatus: string) => act(id, () => onPage(p => mapItem(p, id, a => ({ ...a, status: newStatus } as AdvertisementData))), () => adminSetAdStatus(id, newStatus));
+  const handleDelete       = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminDeleteAd(id));
+  const handleRestore      = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminRestoreAd(id));
+  const handleForceDelete  = (id: string) => act(id, () => onPage(p => withoutItem(p, id)), () => adminForceDeleteAd(id));
 
   const handleAnalytics = async (adId: string) => {
     setActing(adId);
-    try { setAnalytics({ adId, data: await adminGetAdAnalytics(adId) }); }
+    try { setAnalytics({ adId, data: await ensureQuery(`admin:ad-analytics:${adId}`, () => adminGetAdAnalytics(adId), 60_000) }); }
     catch (e: any) { setError(e.message); }
     finally { setActing(null); }
   };
@@ -212,15 +193,9 @@ export default function AdminAdvertisementsPage() {
             </table>
           </div>
           {meta && meta.last_page > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-              <span className="text-[12px] text-[color:var(--muted)]">Page {meta.current_page} of {meta.last_page}</span>
-              <div className="flex gap-2">
-                <button onClick={() => setPage(p => p - 1)} disabled={meta.current_page <= 1}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">← Prev</button>
-                <button onClick={() => setPage(p => p + 1)} disabled={meta.current_page >= meta.last_page}
-                  className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">Next →</button>
-              </div>
-            </div>
+            <Pagination onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} prevDisabled={meta.current_page <= 1} nextDisabled={meta.current_page >= meta.last_page} busy={q.isFetching}>
+                Page {meta.current_page} of {meta.last_page}
+              </Pagination>
           )}
         </div>
 

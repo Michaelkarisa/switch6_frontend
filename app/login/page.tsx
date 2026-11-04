@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { loginUser, UserPrefs, roleDashboard, setRoleCookie } from '@/lib/api';
+import { loginUser, UserPrefs, roleDashboard, setRoleCookie, isAdvertiser } from '@/lib/api';
 import { Radio } from 'lucide-react';
 import { Icon } from '@/components/ui';
 import { useTheme } from '@/lib/ThemeContext';
@@ -61,8 +61,8 @@ export default function LoginPage() {
       const dest = roleDashboard();
       const label =
         dest === '/admin'         ? 'admin panel' :
-        dest === '/advertisement' ? 'campaign centre' :
-        'broadcast dashboard';
+        isAdvertiser()            ? 'campaign overview' :
+        'broadcast overview';
 
       setSuccess(`Authenticated. Opening ${label}…`);
       router.push(dest);

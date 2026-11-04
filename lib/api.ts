@@ -1,3 +1,5 @@
+import { resetAllCaches } from './cache-registry';
+
 export const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:8000/v1';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6,7 +8,10 @@ export const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:800
 let AUTH_TOKEN: string | null = null;
 
 export function setAuthToken(token: string | null) {
+  // A different token means a different user (login, logout, impersonation): drop every cached screen.
+  const previous = AUTH_TOKEN ?? (typeof window !== 'undefined' ? localStorage.getItem('switch6-token') : null);
   AUTH_TOKEN = token;
+  if (previous !== token) resetAllCaches();
   if (typeof window !== 'undefined') {
      const isDev = process.env.NODE_ENV === 'development';
       document.cookie = `switch6-token=${token}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
@@ -146,8 +151,13 @@ export interface Club {
   city?:        string;
   stadium?:     string;
   logo_url?:    string;
-  jersey_color?: string;
+  display_name?: string;
+  founded_year?: number | null;
+  jersey_color?: number | null;   // integer (ARGB) in the DB
   players?:     ClubPlayer[];
+  managers?:    ClubManager[];
+  players_count?:  number;
+  managers_count?: number;
 }
 
 export interface ClubPlayer {
@@ -171,7 +181,9 @@ export interface Referee {
 export interface League {
   id:          string;
   name?:       string;   // primary field
+  short_name?: string | null;
   type?:       string;
+  matches_count?: number;
 }
 
 /** Plan model */
@@ -217,6 +229,8 @@ export interface AdvertisementData {
   title:         string;
   file_type:     'image' | 'video';
   file_path:     string;
+  /** Public URL of the creative (for thumbnails). */
+  file_url?:     string | null;
   duration:      number;
   period:        string | null;
   end_date:      string | null;
@@ -231,6 +245,12 @@ export interface AdvertisementData {
   price?:        number | null;
   campaign_type?: 'general' | 'bid';
   broadcaster_id?: string | null;
+  /** Slots a slot-bought general campaign plays in, and how many matches it is shown in. */
+  periods?:      BidPeriod[] | null;
+  match_count?:  number | null;
+  impressions_count?:     number;
+  matches_served_count?:  number;
+  payment?:      { id: string; status: string } | null;
 }
 
 /** AdvertisementAnalyticsService::summary() */
@@ -261,7 +281,25 @@ export interface PaymentData {
   type:             'subscription' | 'advertisement';
   paid_at:          string | null;
   notes:            string | null;
-  phone:            string;         
+  phone:            string;
+  created_at?:      string;
+  failure_reason?:  string | null;
+  /** Admin list only: who paid. */
+  user?:            Pick<AdminUserData, 'id' | 'name' | 'email'> | null;
+  /** What the payment was for. Preferred source for the admin "Paid for" column. */
+  purpose?:         PaymentPurpose | null;
+  /** Fallbacks if the API sends the related record instead of `purpose`. */
+  advertisement?:   { id: string; title: string } | null;
+  subscription?:    { id: string; plan?: { name: string } | null } | null;
+}
+
+/** What a payment was made for (subscription, an ad campaign, or slot bids). */
+export interface PaymentPurpose {
+  kind:    'subscription' | 'advertisement' | 'bid' | 'other';
+  /** Headline, e.g. the ad title or "Pro plan". */
+  label:   string;
+  /** Optional second line, e.g. "720p · 30 days" or "3 slot bids". */
+  detail?: string | null;
 }
 
 /** Admin paginated user */
@@ -587,7 +625,7 @@ export function roleDashboard(): string {
   const user = UserPrefs.get();
   console.log("userData local: ",user);
   if (isAdmin())      return '/admin';
-  if (isAdvertiser()) return '/advertisement';
+  if (isAdvertiser()) return '/dashboard';
   return '/dashboard';
 }
 
@@ -874,6 +912,106 @@ export async function addLeague(payload: unknown): Promise<League> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Club & league management (owner-scoped; ownership = author_id)
+// GET    /my-clubs, /my-clubs/{id}       PUT /clubs/{id}   (author_id → transfer)
+// GET    /my-leagues, /my-leagues/{id}   PUT /leagues/{id} (author_id → transfer)
+// DELETE /clubs/{id}, /leagues/{id}      POST /club-managers, DELETE /club-managers/{id}
+// ─────────────────────────────────────────────────────────────────────────────
+export interface ClubManager {
+  id: string; name: string; phone?: string | null; nationality?: string | null; role?: string | null; club_id: string;
+}
+
+export interface MatchRow {
+  id: string; slug: string | null; date: string | null; time: string | null; status: MatchData['status'];
+  league: string | null;
+  home: { id: string; name: string; goals: number };
+  away: { id: string; name: string; goals: number };
+}
+
+export interface ClubPerformance {
+  played: number; won: number; drawn: number; lost: number;
+  goals_for: number; goals_against: number; goal_difference: number;
+  points: number; win_rate: number; form: ('W' | 'D' | 'L')[];
+}
+
+export interface ClubOverview {
+  club: Club;
+  players: ClubPlayer[];
+  managers: ClubManager[];
+  players_count: number;
+  managers_count: number;
+  matches_total: number;
+  performance: ClubPerformance;
+  recent_matches: MatchRow[];
+}
+
+export interface StandingRow {
+  id: string; name: string; played: number; won: number; drawn: number; lost: number;
+  goals_for: number; goals_against: number; goal_difference: number; points: number;
+  form: ('W' | 'D' | 'L')[];
+}
+
+export interface LeagueOverview {
+  league: League;
+  summary: {
+    total: number; completed: number; live: number; scheduled: number; cancelled: number;
+    goals: number; avg_goals: number; completion_pct: number;
+  };
+  standings: StandingRow[];
+  matches: MatchRow[];
+}
+
+export async function getMyClubs(): Promise<Club[]> {
+  const { data } = await apiFetch<Club[]>('/my-clubs', {}, true);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function getClubOverview(clubId: string): Promise<ClubOverview> {
+  const { data } = await apiFetch<ClubOverview>(`/my-clubs/${encodeURIComponent(clubId)}`, {}, true);
+  return data;
+}
+
+export async function updateClub(clubId: string, payload: Record<string, unknown>): Promise<Club> {
+  const { data } = await apiFetch<Club>(`/clubs/${clubId}`, { method: 'PUT', body: JSON.stringify(payload) }, true);
+  return data;
+}
+
+/** Ownership transfer = update the club's author_id. */
+export async function transferClubOwnership(clubId: string, newAuthorId: string): Promise<Club> {
+  return updateClub(clubId, { author_id: newAuthorId });
+}
+
+export async function addClubManager(payload: Record<string, unknown>): Promise<ClubManager> {
+  const { data } = await apiFetch<ClubManager>('/club-managers', { method: 'POST', body: JSON.stringify(payload) }, true);
+  return data;
+}
+
+export async function getMyLeagues(): Promise<League[]> {
+  const { data } = await apiFetch<League[]>('/my-leagues', {}, true);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function getLeagueOverview(leagueId: string): Promise<LeagueOverview> {
+  const { data } = await apiFetch<LeagueOverview>(`/my-leagues/${encodeURIComponent(leagueId)}`, {}, true);
+  return data;
+}
+
+export async function updateLeague(leagueId: string, payload: Record<string, unknown>): Promise<League> {
+  const { data } = await apiFetch<League>(`/leagues/${leagueId}`, { method: 'PUT', body: JSON.stringify(payload) }, true);
+  return data;
+}
+
+/** Ownership transfer = update the league's author_id. */
+export async function transferLeagueOwnership(leagueId: string, newAuthorId: string): Promise<League> {
+  return updateLeague(leagueId, { author_id: newAuthorId });
+}
+
+/** Backend refuses (409) while the league still has matches. */
+export async function deleteLeague(leagueId: string): Promise<void> {
+  await apiFetch(`/leagues/${leagueId}`, { method: 'DELETE' }, true);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Referees
 // GET /referees → data = Referee[]
 // ─────────────────────────────────────────────────────────────────────────────
@@ -983,6 +1121,85 @@ export async function deleteAdvertisement(id: string): Promise<void> {
   await apiFetch(`/ads/${id}`, { method: 'DELETE' }, true);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Ad pricing, owner pause/resume, role dashboards
+// ─────────────────────────────────────────────────────────────────────────────
+export interface AdPricing {
+  slots:            BidPeriod[];
+  slot_prices:      Record<BidPeriod, number>;
+  default_seconds:  number;
+  price_per_second: number;
+  max_matches:      number;
+  bid_base_prices:  Record<BidPeriod, number>;
+  slots_per_period: number;
+  currency:         string;
+}
+
+export async function getAdPricing(): Promise<AdPricing> {
+  const { data } = await apiFetch<AdPricing>('/ads/pricing', {}, true);
+  return data;
+}
+
+/**
+ * Same formula as the server's AdPricingService::generalSlotsPrice — used only to show the amount
+ * instantly; the server recalculates (and is the only price that is charged).
+ */
+export function generalSlotsPrice(p: AdPricing, fileType: 'image' | 'video', duration: number, periods: BidPeriod[], matches: number): number {
+  const overage = fileType === 'video' ? Math.max(0, duration - p.default_seconds) * p.price_per_second : 0;
+  const perMatch = periods.reduce((sum, s) => sum + (p.slot_prices[s] ?? 0) + overage, 0);
+  return perMatch * Math.max(1, Math.min(matches, p.max_matches));
+}
+
+/** Owner pauses / resumes an ad. Only active <-> paused is allowed by the server. */
+export async function setAdStatus(id: string, status: 'active' | 'paused'): Promise<AdvertisementData> {
+  const { data } = await apiFetch<AdvertisementData>(`/ads/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }, true);
+  return data;
+}
+
+export interface AdvertiserDashboard {
+  summary: {
+    ads_total: number; ads_active: number; ads_pending: number; ads_paused: number; ads_expired: number;
+    impressions: number; plays: number; completed: number;
+    play_rate_pct: number; completion_rate_pct: number; watch_time_secs: number;
+    matches_reached: number; impressions_7d: number; impressions_change_pct: number;
+    total_spent: number; pending_payments: number; currency: string;
+  };
+  bids: { total: number; won: number; lost: number; pending: number; pending_payment: number; refunded: number; win_rate_pct: number; won_value: number };
+  trend: { date: string; impressions: number; plays: number }[];
+  by_period: { period: string; count: number }[];
+  top_ads: { id: string; title: string; status: string; campaign_type: 'general' | 'bid'; impressions: number; plays: number; completion_rate_pct: number; matches: number }[];
+  upcoming_slots: { match_id: string; home: string | null; away: string | null; date: string | null; period: BidPeriod; slot_rank: number | null; amount: number }[];
+  attention: { type: 'awaiting_payment'; ad_id: string; title: string }[];
+}
+
+export async function getAdvertiserDashboard(): Promise<AdvertiserDashboard> {
+  const { data } = await apiFetch<AdvertiserDashboard>('/advertiser/dashboard', {}, true);
+  return data;
+}
+
+export interface BroadcasterMatchRow {
+  id: string; slug: string | null; status: string; home: string | null; away: string | null; league: string | null;
+  date: string | null; score: { home: number; away: number } | null; views: number;
+}
+export interface BroadcasterDashboard {
+  summary: {
+    matches_total: number; live: number; scheduled: number; completed: number; cancelled: number;
+    matches_this_month: number; total_views: number; clubs: number; leagues: number; rank_points: number;
+  };
+  earnings: { enabled: boolean; total_earned: number; earned_this_month: number; currency: string };
+  plan: { name: string | null; quality: number | null; expires_at: string | null; days_left: number | null } | null;
+  upcoming: BroadcasterMatchRow[];
+  recent_results: BroadcasterMatchRow[];
+  top_matches: BroadcasterMatchRow[];
+  recent_performance: { id: string; label: string; date: string | null; views: number }[];
+}
+
+export async function getBroadcasterDashboard(): Promise<BroadcasterDashboard> {
+  const { data } = await apiFetch<BroadcasterDashboard>('/broadcaster/dashboard', {}, true);
+  return data;
+}
+
+
 export async function getAdvertisementAnalytics(id: string): Promise<AdAnalyticsData> {
   // Route: GET /v1/ads/{advertisement}/analytics → AdvertisementAnalyticsController::show()
   // Returns: { impressions, plays, completed }
@@ -1001,27 +1218,26 @@ export async function getAdvertisementForStream(params?: {
   return data;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Ad Payments
-// POST /ads/{advertisement}/payments → data = AdPaymentData, meta.payment_id
-// POST /ads/payments/{payment}/confirm → data = AdPaymentData
-// POST /ads/payments/{payment}/fail → data = AdPaymentData
-// GET /ads/{advertisement}/payments → data = AdPaymentData[]
-// GET /ads/payments/my → data = AdPaymentData[]
-// ─────────────────────────────────────────────────────────────────────────────
-export async function initiatePayment(
-  advertisementId: string,
-  payload: { amount: number; payment_method?: string; mpesa_reference?: string; currency:string},
-): Promise<PaymentData> {
-  const { data } = await apiFetch<PaymentData>(`/payments`, {
-    method: 'POST', body: JSON.stringify(payload),
+/**
+ * Re-send the M-Pesa prompt (STK push) for a payment that failed or never got an answer. Same payment, so it
+ * stays linked to its ad / bids / plan. POST /payments/{payment}/retry  body { phone }  → PaymentData ('pending')
+ * (409 if a prompt was sent in the last ~90s, 422 if already paid/refunded.) Poll /payments/{id}/status after.
+ */
+export async function retryPayment(paymentId: string, phone: string): Promise<PaymentData> {
+  const { data } = await apiFetch<PaymentData>(`/payments/${paymentId}/retry`, {
+    method: 'POST', body: JSON.stringify({ phone }),
   }, true);
   return data;
 }
 
-export async function confirmAdPayment(paymentId: string, transactionCode: string): Promise<PaymentData> {
-  const { data } = await apiFetch<PaymentData>(`/payments/${paymentId}/confirm`, {
-    method: 'POST', body: JSON.stringify({ transaction_code: transactionCode }),
+/**
+ * Pay for an ad that has no payment yet and send the M-Pesa prompt.
+ * POST /ads/{advertisement}/payments  body { phone }  → data = PaymentData (status 'pending')
+ * (If the ad already has a payment the server retries that one, so this is safe to call either way.)
+ */
+export async function payForAdvertisement(adId: string, phone: string): Promise<PaymentData> {
+  const { data } = await apiFetch<PaymentData>(`/ads/${adId}/payments`, {
+    method: 'POST', body: JSON.stringify({ phone }),
   }, true);
   return data;
 }
@@ -1485,6 +1701,9 @@ export interface BidAuctionStatus {
   minimum_next_bid:  number;
   deadline:          string | null;
   bidding_closed:    boolean;
+  /** Places in this slot and how many are already taken. */
+  slots_total?:      number;
+  bids_count?:       number;
 }
 
 /** Live snapshot of a match+period auction: current leading bid, minimum to outbid it, and the 1-hour deadline. */
@@ -1603,4 +1822,110 @@ export async function adminGetDeviceAnalytics(days = 30): Promise<AdminDeviceAna
 export async function adminGetLogAnalytics(days = 30): Promise<AdminLogAnalyticsData> {
   const { data } = await apiFetch<AdminLogAnalyticsData>(`${A}/analytics/logs?days=${days}`, {}, true);
   return data;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reports  (GET /reports, /reports/{type}, /reports/{type}/export)
+// What a user can run depends on their role; every report has the same shape.
+// ─────────────────────────────────────────────────────────────────────────────
+export type ReportFormat = 'number' | 'decimal' | 'currency' | 'percent' | 'duration' | 'text' | 'date' | 'datetime';
+
+export interface ReportCatalogueItem {
+  key:                    string;
+  title:                  string;
+  description:            string;
+  supports_league_filter: boolean;
+}
+
+export interface ReportKpi {
+  key:        string;
+  label:      string;
+  format:     ReportFormat;
+  value:      number | null;
+  previous:   number | null;
+  change:     number | null;
+  /** null when there was nothing in the previous period to compare with. */
+  change_pct: number | null;
+  direction:  'up' | 'down' | 'flat';
+  /** Whether the movement is good news, bad news, or just a change. */
+  tone:       'good' | 'bad' | 'neutral';
+}
+
+export interface ReportSeries { key: string; label: string; points: { date: string; value: number }[]; }
+
+export interface ReportTrend {
+  key: string; label: string; format: ReportFormat; kind: 'line' | 'bar'; series: ReportSeries[];
+}
+
+export interface ReportBreakdown {
+  key: string; label: string; format: ReportFormat;
+  rows: { label: string; value: number; share: number; count?: number }[];
+}
+
+export interface ReportTable {
+  key: string; label: string;
+  columns: { key: string; label: string; format: ReportFormat }[];
+  rows: Record<string, string | number | null>[];
+}
+
+export interface ReportData {
+  type:         string;
+  title:        string;
+  description:  string;
+  scope:        'platform' | 'mine';
+  period:       { from: string; to: string; days: number; interval: 'day' | 'week' | 'month'; previous_from: string; previous_to: string };
+  league_id:    string | null;
+  summary:      ReportKpi[];
+  trends:       ReportTrend[];
+  breakdowns:   ReportBreakdown[];
+  tables:       ReportTable[];
+  highlights:   string[];
+  options:      { leagues?: { id: string; name: string }[] };
+  generated_at: string;
+}
+
+export interface ReportParams {
+  from?:      string;   // YYYY-MM-DD
+  to?:        string;
+  interval?:  'day' | 'week' | 'month';
+  league_id?: string;
+}
+
+const reportQuery = (params: ReportParams): string => {
+  const qs = new URLSearchParams();
+  (Object.entries(params) as [string, string | undefined][]).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+};
+
+export async function getReportCatalogue(): Promise<ReportCatalogueItem[]> {
+  const { data } = await apiFetch<ReportCatalogueItem[]>('/reports', {}, true);
+  return data;
+}
+
+export async function getReport(type: string, params: ReportParams = {}): Promise<ReportData> {
+  const { data } = await apiFetch<ReportData>(`/reports/${type}${reportQuery(params)}`, {}, true);
+  return data;
+}
+
+/** Downloads the report as a CSV file (the request needs the auth header, so it can't be a plain link). */
+export async function downloadReportCsv(type: string, params: ReportParams = {}): Promise<void> {
+  const token = getAuthToken();
+  if (!token) throw new Error('Authentication required — please log in');
+
+  const res = await fetch(`${BASE_URL}/reports/${type}/export${reportQuery(params)}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'text/csv' },
+  });
+  if (!res.ok) {
+    let message = 'Could not export the report';
+    try { message = (await res.json())?.message ?? message; } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+
+  const name = /filename="?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `${type}-report.csv`;
+  const url  = URL.createObjectURL(await res.blob());
+  const a    = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
 }

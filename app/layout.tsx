@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/lib/ThemeContext';
+import { Toaster } from '@/components/toaster';
 
 export const metadata: Metadata = {
   title: 'Switch6',
   description: 'Professional match management, live streaming, and advertisement platform for football clubs.',
-  keywords: ['sports broadcasting', 'match management', 'live streaming', 'football', 'advertisement'],
+  keywords: ['sports broadcasting', 'match management', 'live streaming', 'football', 'advertisement','clubs'],
   authors: [{ name: 'Switch6' }],
   robots: 'noindex, nofollow', // internal platform — not for public indexing
   openGraph: {
@@ -37,6 +38,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased" style={{ margin: 0, padding: 0 }}>
         <ThemeProvider>
           {children}
+          {/* One toaster for the whole app: optimistic updates report failures from any page. */}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

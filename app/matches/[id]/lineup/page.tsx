@@ -3,7 +3,9 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { PageShell, Icon, LineupSkeleton } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
-import { UserPrefs, getMatchById, getPlayersByClub, MatchData, ROLES, searchBroadcasters, shareLineup, type BroadcasterOption } from '@/lib/api';
+import { UserPrefs, getMatchById, getPlayersByClub, MatchData, ROLES, shareLineup, type BroadcasterOption } from '@/lib/api';
+import { ensureQuery, invalidateQueries, qk } from '@/lib/query';
+import { searchBroadcastersCached } from '@/lib/queries';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -311,7 +313,7 @@ export default function LineupPage() {
     if (!teamData) return [];
     let base: Player[] = buildPlayersFromTeam(teamData);
     try {
-      const clubPlayers = await getPlayersByClub(teamData.id);
+      const clubPlayers = await ensureQuery(qk.clubPlayers(teamData.id), () => getPlayersByClub(teamData.id), 60_000);
       
       const extras: Player[] = (clubPlayers ?? [])
         .map((p: any) => normalisePlayer(p, teamData.id, 'unassigned'))
@@ -328,7 +330,7 @@ export default function LineupPage() {
       const user = UserPrefs.get();
       if (!user) { router.replace('/login'); return; }
       try {
-        const m = await getMatchById(id);
+        const m = await ensureQuery(qk.match(id), () => getMatchById(id), 30_000);
        // setId(m.id);
         setMatch(m);
         const [home, away] = await Promise.all([
@@ -600,6 +602,10 @@ const handleFormationChange = useCallback((fmt: string) => {
       const { addLineups,updateMatch } = await import('@/lib/api');
       await addLineups([...starterPayload, ...subPayload]);
       await updateMatch(match.id, {home_formation:match.homeTeam.formation,away_formation:match.awayTeam.formation});
+      // The cached copy of this match no longer has the right lineup: refetch it the next time it's opened.
+      invalidateQueries(qk.match(match.id));
+      invalidateQueries(qk.match(id));
+      invalidateQueries('matches');
       setSavedTeamIds(prev => new Set(prev).add(teamId));
       setNotice({ type: 'success', msg: 'Lineup saved successfully.' });
     } catch {
@@ -1350,7 +1356,7 @@ function ShareLineupDialog({ matchId, clubId, onClose }: {
     const handle = setTimeout(async () => {
       setSearching(true);
       try {
-        const r = await searchBroadcasters(query.trim());
+        const r = await searchBroadcastersCached(query.trim());
         setResults(r);
       } catch {
         setResults([]);

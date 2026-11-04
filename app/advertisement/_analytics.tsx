@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { useQuery } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   RadialBarChart, RadialBar,
@@ -146,35 +148,29 @@ function PieCard({
 }
 
 // ─── Main analytics panel ─────────────────────────────────────
-export function AdvertiserAnalyticsPanel({ ads }: { ads: AdvertisementData[] }) {
-  const [selectedId,   setSelectedId]   = useState<string | null>(null);
-  const [data,         setData]         = useState<RichAdAnalytics | null>(null);
-  const [loading,      setLoading]      = useState(false);
+export function AdvertiserAnalyticsPanel({ ads, single = false }: { ads: AdvertisementData[]; single?: boolean }) {
+  // Selected ad is remembered; each ad's analytics are cached, so switching back and forth is instant.
+  // `single`: the page is already about one ad, so there is no campaign picker.
+  const [viewId, setViewId] = useViewState<string | null>('ads:analytics:selected', null);
+  const selectedId = single ? (ads[0]?.id ?? null) : viewId;
+  const setSelectedId = single ? () => {} : setViewId;
+  const q = useQuery(selectedId ? `ad-analytics:${selectedId}` : null, () => getAdvertisementAnalytics(selectedId!), { staleTime: 60_000 });
+  const data = (q.data as unknown as RichAdAnalytics | undefined) ?? null;
+  const loading = q.isLoading;
 
   const selectedAd = useMemo(
     () => ads.find(a => a.id === selectedId) ?? null,
     [ads, selectedId],
   );
 
-  const loadAnalytics = useCallback(async (id: string) => {
-    setSelectedId(id);
-    setLoading(true);
-    try {
-      const raw = await getAdvertisementAnalytics(id);
-      setData(raw as unknown as RichAdAnalytics);
-    } catch {
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadAnalytics = useCallback((id: string) => setSelectedId(id), [setSelectedId]);
 
-  // Auto-select first ad
+  // Auto-select the first ad (also when the remembered one no longer exists)
   useEffect(() => {
-    if (ads.length > 0 && !selectedId) {
+    if (!single && ads.length > 0 && (!selectedId || !ads.some(a => a.id === selectedId))) {
       loadAnalytics(ads[0].id);
     }
-  }, [ads, selectedId, loadAnalytics]);
+  }, [ads, selectedId, loadAnalytics, single]);
 
   if (ads.length === 0) {
     return (
@@ -224,7 +220,7 @@ export function AdvertiserAnalyticsPanel({ ads }: { ads: AdvertisementData[] }) 
   return (
     <div className="flex flex-col gap-4">
       {/* Campaign selector */}
-      <div className="flex flex-wrap gap-2">
+      {!single && <div className="flex flex-wrap gap-2">
         {ads.map(ad => (
           <button key={ad.id} type="button" onClick={() => loadAnalytics(ad.id)}
             className={`flex items-center gap-2 px-3 h-8 rounded-lg text-[12px] font-medium cursor-pointer border transition-colors
@@ -236,7 +232,7 @@ export function AdvertiserAnalyticsPanel({ ads }: { ads: AdvertisementData[] }) 
             {selectedId === ad.id && loading && <Loader2 size={11} className="animate-spin" />}
           </button>
         ))}
-      </div>
+      </div>}
 
       {loading ? (
         <div className="flex flex-col gap-4">
@@ -261,7 +257,7 @@ export function AdvertiserAnalyticsPanel({ ads }: { ads: AdvertisementData[] }) 
                 <div className="text-[13px] font-semibold text-[color:var(--text)]">{selectedAd.title}</div>
                 <div className="text-[11px] text-[color:var(--muted)]">
                   {selectedAd.file_type} · {selectedAd.duration}s ·{' '}
-                  {selectedAd.period ?? 'All periods'} ·{' '}
+                  {selectedAd.periods?.length ? selectedAd.periods.map(p => p.replace('_', ' ')).join(', ') : (selectedAd.period ?? 'All slots')} ·{' '}
                   <span className={`font-semibold ${selectedAd.status === 'active' ? 'text-green-400' : 'text-[color:var(--muted)]'}`}>
                     {selectedAd.status}
                   </span>

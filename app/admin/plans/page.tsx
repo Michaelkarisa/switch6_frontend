@@ -1,7 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, patchQuery, optimistic, invalidateQueries } from '@/lib/query';
+import { useViewState } from '@/lib/view-state';
+import { mapItem } from '@/lib/paged';
 import { PageShell, Icon } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 
 import { useRoleGuard } from '@/lib/auth';
 
@@ -29,91 +33,70 @@ type Tab = 'plans' | 'subscriptions' | 'trash';
 export default function AdminPlansPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [tab,    setTab]    = useState<Tab>('plans');
-  const [plans,  setPlans]  = useState<PlanData[]>([]);
-  const [subRes, setSubRes] = useState<Paginated<SubscriptionData> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
+  // Tab and subscriptions page are remembered; each tab's data is cached and loaded only when opened.
+  const [tab, setTab] = useViewState<Tab>('admin:plans:tab', 'plans');
+  const [subPage, setSubPage] = useViewState('admin:plans:subpage', 1);
+  const [actionError, setError] = useState('');
   const [acting,  setActing]  = useState<string | null>(null);
   const [extendModal, setExtendModal] = useState<{ subId: string; days: string } | null>(null);
   const [planForm, setPlanForm] = useState<Partial<PlanData> & { editing?: string } | null>(null);
-  const [subPage, setSubPage] = useState(1);
-  const [trashedPlans, setTrashedPlans] = useState<PlanData[]>([]);
-  const [trashLoading, setTrashLoading] = useState(false);
 
-  const loadPlans = useCallback(async () => {
-    setLoading(true); setError('');
-    try { setPlans(await adminGetPlans()); }
-    catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
-  }, []);
+  const plansQ = useQuery('admin:plans', adminGetPlans, { staleTime: 60_000, enabled: tab === 'plans' });
+  const subsKey = `admin:subs:${subPage}`;
+  const subsQ  = useQuery(subsKey, () => adminGetSubscriptions({ page: String(subPage), per_page: '20' }), { staleTime: 30_000, keepPrevious: true, enabled: tab === 'subscriptions' });
+  const trashQ = useQuery('admin:plans:trash', adminGetTrashedPlans, { staleTime: 60_000, enabled: tab === 'trash' });
 
-  const loadSubs = useCallback(async (page = 1) => {
-    setLoading(true); setError('');
-    try { setSubRes(await adminGetSubscriptions({ page: String(page), per_page: '20' })); }
-    catch (e: any) { setError(e.message); }
-    finally { setLoading(false); }
-  }, []);
+  const plans: PlanData[] = plansQ.data ?? [];
+  const subRes: Paginated<SubscriptionData> | null = subsQ.data ?? null;
+  const trashedPlans: PlanData[] = trashQ.data ?? [];
+  const loading = tab === 'plans' ? plansQ.isLoading : tab === 'subscriptions' ? subsQ.isLoading : false;
+  const trashLoading = trashQ.isLoading;
+  const fetchError = (tab === 'plans' ? plansQ.error : tab === 'subscriptions' ? subsQ.error : trashQ.error)?.message ?? '';
+  const error = actionError || fetchError;
 
-  const loadTrash = useCallback(async () => {
-    setTrashLoading(true);
-    try { setTrashedPlans(await adminGetTrashedPlans()); }
-    catch (e: any) { setError((e as Error).message); }
-    finally { setTrashLoading(false); }
-  }, []);
-
-  useEffect(() => {
-    if (tab === 'plans') loadPlans();
-    else if (tab === 'subscriptions') loadSubs(subPage);
-    else loadTrash();
-  }, [tab, subPage, loadPlans, loadSubs, loadTrash]);
-
-  const handleToggle = async (planId: string) => {
-    setActing(planId);
-    try { await adminTogglePlan(planId); loadPlans(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
+  /** Optimistic change: apply now, call the server, undo + show the error if it refuses. */
+  const act = async (id: string, apply: () => () => void, call: () => Promise<unknown>, invalidate: string[]) => {
+    setActing(id); setError('');
+    const r = await optimistic({ apply, run: call, invalidate, quiet: true });
+    if (!r.ok) setError(r.message);
+    setActing(null);
+    return r.ok;
   };
+  // 'plans' is the customer-facing plan list (payment page) — keep it in step with admin edits.
+  const PLAN_KEYS = ['admin:plans', 'plans'];
 
-  const handleDeletePlan = async (planId: string) => {
+  const handleToggle = (planId: string) =>
+    act(planId, () => patchQuery<PlanData[]>('admin:plans', l => l.map(p => p.id === planId ? { ...p, is_active: !p.is_active } : p)),
+      () => adminTogglePlan(planId), PLAN_KEYS);
+
+  const handleDeletePlan = (planId: string) => {
     if (!confirm('Delete this plan? This will fail if it has active subscribers.')) return;
-    setActing(planId);
-    try { await adminDeletePlan(planId); loadPlans(); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
+    return act(planId, () => patchQuery<PlanData[]>('admin:plans', l => l.filter(p => p.id !== planId)),
+      () => adminDeletePlan(planId), [...PLAN_KEYS, 'admin:plans:trash']);
   };
 
-  const handleRevoke = async (subId: string) => {
+  const handleRevoke = (subId: string) => {
     if (!confirm('Revoke this subscription?')) return;
-    setActing(subId);
-    try { await adminRevokeSubscription(subId); loadSubs(subPage); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
+    return act(subId, () => patchQuery<Paginated<SubscriptionData>>(subsKey, p => mapItem(p, subId, s => ({ ...s, status: 'cancelled' } as SubscriptionData))),
+      () => adminRevokeSubscription(subId), ['admin:subs', 'subscription']);
   };
 
   const handleExtend = async () => {
     if (!extendModal) return;
     const days = parseInt(extendModal.days);
     if (!days || days < 1) return;
-    setActing(extendModal.subId);
-    try { await adminExtendSubscription(extendModal.subId, days); loadSubs(subPage); setExtendModal(null); }
-    catch (e: any) { setError(e.message); }
-    finally { setActing(null); }
+    const ok = await act(extendModal.subId, () => () => {}, () => adminExtendSubscription(extendModal.subId, days), ['admin:subs', 'subscription']);
+    if (ok) setExtendModal(null);
   };
 
-  const handleRestorePlan = async (planId: string) => {
-    setActing(planId);
-    try { await adminRestorePlan(planId); loadTrash(); loadPlans(); }
-    catch (e: any) { setError((e as Error).message); }
-    finally { setActing(null); }
-  };
+  const handleRestorePlan = (planId: string) =>
+    act(planId, () => patchQuery<PlanData[]>('admin:plans:trash', l => l.filter(p => p.id !== planId)),
+      () => adminRestorePlan(planId), [...PLAN_KEYS, 'admin:plans:trash']);
 
-  const handleForceDeletePlan = async (planId: string) => {
+  const handleForceDeletePlan = (planId: string) => {
     if (!confirm('Permanently delete this plan? This cannot be undone.')) return;
-    setActing(planId);
-    try { await adminForceDeletePlan(planId); loadTrash(); }
-    catch (e: any) { setError((e as Error).message); }
-    finally { setActing(null); }
+    return act(planId, () => patchQuery<PlanData[]>('admin:plans:trash', l => l.filter(p => p.id !== planId)),
+      () => adminForceDeletePlan(planId), ['admin:plans:trash']);
   };
 
   const handleSavePlan = async () => {
@@ -126,7 +109,7 @@ export default function AdminPlansPage() {
         await adminCreatePlan(planForm);
       }
       setPlanForm(null);
-      loadPlans();
+      PLAN_KEYS.forEach(invalidateQueries);
     } catch (e: any) { setError(e.message); }
     finally { setActing(null); }
   };
@@ -265,15 +248,9 @@ export default function AdminPlansPage() {
               </table>
             </div>
             {meta && meta.last_page > 1 && (
-              <div className="flex items-center justify-between px-4 py-3 border-t border-[color:var(--border)]">
-                <span className="text-[12px] text-[color:var(--muted)]">Page {meta.current_page} of {meta.last_page}</span>
-                <div className="flex gap-2">
-                  <button onClick={() => setSubPage(p => p - 1)} disabled={meta.current_page <= 1}
-                    className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">← Prev</button>
-                  <button onClick={() => setSubPage(p => p + 1)} disabled={meta.current_page >= meta.last_page}
-                    className="px-3 h-8 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[12px] cursor-pointer disabled:opacity-40">Next →</button>
-                </div>
-              </div>
+              <Pagination onPrev={() => setSubPage(p => p - 1)} onNext={() => setSubPage(p => p + 1)} prevDisabled={meta.current_page <= 1} nextDisabled={meta.current_page >= meta.last_page} busy={subsQ.isFetching}>
+                Page {meta.current_page} of {meta.last_page}
+              </Pagination>
             )}
           </div>
         )}

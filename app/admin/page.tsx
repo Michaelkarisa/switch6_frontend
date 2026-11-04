@@ -1,8 +1,8 @@
 'use client';
 
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts';
-import { useCallback, useEffect, useState } from 'react';
-import { PageShell, Icon } from '@/components/ui';
+import { useQuery } from '@/lib/query';
+import { PageShell, Icon, Btn } from '@/components/ui';
 import {
   adminGetDashboard,
   adminGetRevenueSummary,
@@ -59,22 +59,15 @@ function InfoRow({ label, value, color }: { label: string; value: string | numbe
 export default function AdminDashboardPage() {
   useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
 
-  const [data,    setData]    = useState<AdminDashboardData | null>(null);
-  const [revenue, setRevenue] = useState<AdminRevenueData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
-
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const [dash, rev] = await Promise.all([adminGetDashboard(), adminGetRevenueSummary()]);
-      setData(dash);
-      setRevenue(rev);
-    } catch (e: any) { setError(e.message ?? 'Failed to load dashboard'); }
-    finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
+  // Cached: returning to the overview shows it instantly and refreshes quietly if it's older than 30s.
+  const dashQ = useQuery('admin:dashboard', adminGetDashboard, { staleTime: 30_000 });
+  const revQ  = useQuery('admin:revenue-summary', adminGetRevenueSummary, { staleTime: 30_000 });
+  const data: AdminDashboardData | null = dashQ.data ?? null;
+  const revenue: AdminRevenueData | null = revQ.data ?? null;
+  const loading = dashQ.isLoading || revQ.isLoading;
+  const err = dashQ.error ?? revQ.error;
+  const error = err ? (err.message || 'Failed to load dashboard') : '';
+  const load = () => Promise.all([dashQ.refetch(), revQ.refetch()]);
 
   // ✅ FIX 1: Declare sparkline safely (fallback to [] if API field name differs or is missing)
   const sparkline = (revenue?.sparkline as Array<{ date?: string; total_kes?: number }>) ?? [];
@@ -88,10 +81,7 @@ export default function AdminDashboardPage() {
             <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">System Overview</h1>
             <p className="text-[13px] text-[color:var(--muted)] mt-1">Real-time platform health and metrics</p>
           </div>
-          <button onClick={load}
-            className="flex items-center gap-2 px-4 h-9 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] font-medium text-[color:var(--text)] cursor-pointer hover:bg-[color:var(--surface3)] transition-colors">
-            <Icon name="refresh" size={14} /> Refresh
-          </button>
+          <Btn variant="secondary" loading={dashQ.isFetching || revQ.isFetching} icon={<Icon name="refresh" size={14} />} onClick={load}>Refresh</Btn>
         </div>
 
         {error && <div className="px-4 py-3 rounded-xl border border-red-500/30 bg-red-500/[.08] text-[color:var(--red)] text-[13px]">{error}</div>}
