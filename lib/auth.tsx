@@ -3,7 +3,7 @@
 
 import { useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { UserPrefs, hasRole, isAdmin, isBroadcaster, isAdvertiser, roleDashboard, ROLES } from './api';
+import { UserPrefs, hasRole, isAdmin, isSuperAdmin, hasAdminScope, isBroadcaster, isAdvertiser, roleDashboard, ROLES } from './api';
 
 // ─────────────────────────────────────────────────────────────
 // useRoleGuard
@@ -34,6 +34,9 @@ export function useRoleGuard(allowed: string[]) {
 // ─────────────────────────────────────────────────────────────
 export function usePermissions() {
   const admin       = isAdmin();
+  const finance     = hasAdminScope('finance') && admin;
+  const content     = hasAdminScope('content') && admin;
+  const superAdmin  = isSuperAdmin();
   const broadcaster = isBroadcaster();
   const advertiser  = isAdvertiser();
 
@@ -41,9 +44,9 @@ export function usePermissions() {
     // Match operations
     createMatch:    admin || broadcaster,
     editMatch:      admin || broadcaster,
-    deleteMatch:    admin,
-    forceDeleteMatch: admin,
-    viewAllMatches: admin,
+    deleteMatch:    content,
+    forceDeleteMatch: content,
+    viewAllMatches: content,
     viewOwnMatches: broadcaster,
 
     // Lineup operations
@@ -52,9 +55,9 @@ export function usePermissions() {
     // Advertisement operations
     createAd:      admin || broadcaster || advertiser,
     viewAds:       admin || broadcaster || advertiser,
-    deleteAd:      admin || advertiser,
+    deleteAd:      finance || advertiser,
     viewAdAnalytics: admin || advertiser || broadcaster,
-    managePayments:  admin,
+    managePayments:  finance,
 
     // User management
     viewUsers:     admin,
@@ -64,17 +67,22 @@ export function usePermissions() {
     impersonate:   admin,
 
     // Plan management
-    managePlans:   admin,
-    grantSubs:     admin,
+    managePlans:   finance,
+    grantSubs:     finance,
 
     // System
     viewDashboard:   admin || broadcaster,
     viewAdDashboard: admin || advertiser,
     viewAdminPanel:  admin,
     viewAnalytics:   admin,
-    clearCache:      admin,
-    manageQueue:     admin,
-    broadcastNotifs: admin,
+    clearCache:      superAdmin,
+    manageQueue:     superAdmin,
+    broadcastNotifs: superAdmin,
+    manageAdmins:    superAdmin,
+    // Scoped admin capabilities
+    isFinanceAdmin:  finance,
+    isContentAdmin:  content,
+    isSuperAdmin:    superAdmin,
 
     // Role booleans for direct use
     isAdmin:       admin,
@@ -106,6 +114,8 @@ export function RoleGate({
 export function getRoleLabel(role?: string | null): string {
   switch (role) {
     case ROLES.SUPERADMIN:  return 'Super Admin';
+    case ROLES.ADMIN_FINANCE: return 'Finance Admin';
+    case ROLES.ADMIN_CONTENT: return 'Content Admin';
     case ROLES.ADMIN:       return 'Admin';
     case ROLES.BROADCASTER: return 'Broadcaster';
     case ROLES.ADVERTISER:  return 'Advertiser';
@@ -119,6 +129,8 @@ export function getRoleLabel(role?: string | null): string {
 export function getRoleColor(role?: string | null): string {
   switch (role) {
     case ROLES.SUPERADMIN:  return 'var(--red)';
+    case ROLES.ADMIN_FINANCE: return 'var(--gold)';
+    case ROLES.ADMIN_CONTENT: return 'var(--blue)';
     case ROLES.ADMIN:       return 'var(--gold)';
     case ROLES.BROADCASTER: return 'var(--green)';
     case ROLES.ADVERTISER:  return 'var(--blue)';

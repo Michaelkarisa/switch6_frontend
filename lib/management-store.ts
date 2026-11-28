@@ -13,7 +13,7 @@ import {
   getMyClubs, getMyLeagues, getClubOverview, getLeagueOverview,
   updateClub, updateLeague, deleteClub, deleteLeague,
   transferClubOwnership, transferLeagueOwnership, addPlayer, addClubManager,
-  type Club, type League, type ClubOverview, type LeagueOverview, type ClubPlayer, type ClubManager,
+  type Club, type League, type ClubOverview, type LeagueOverview, type ClubPlayer, type ClubManager, type FileFields,
 } from './api';
 
 /* ─────────────────────────────────────────────────────────────
@@ -41,7 +41,8 @@ onReset(() => { clearAllDrafts(); mgmt.set({ ...empty }); });
 export const setUi = (patch: Partial<State['ui']>) => mgmt.set(s => ({ ui: { ...s.ui, ...patch } }));
 
 /** `quiet`: the caller reopens a modal showing the error, so don't also toast it. */
-type Opts = { quiet?: boolean };
+/** `files`: picked images keyed by upload field (e.g. logo, profile_image); 'remove' clears a saved one. */
+type Opts = { quiet?: boolean; files?: FileFields };
 
 const inflight = new Map<string, Promise<unknown>>();
 function dedupe<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -128,7 +129,7 @@ export async function editClub(id: string, patch: Record<string, unknown>, opts:
 
   patchClub(id, patch as Partial<Club>);
   try {
-    const server = await updateClub(id, patch);
+    const server = await updateClub(id, patch, opts.files);
     if (server) patchClub(id, server);
     toast.success('Club updated');
     return OK;
@@ -147,7 +148,7 @@ export async function editLeague(id: string, patch: Record<string, unknown>, opt
 
   patchLeague(id, patch as Partial<League>);
   try {
-    const server = await updateLeague(id, patch);
+    const server = await updateLeague(id, patch, opts.files);
     if (server) patchLeague(id, server);
     toast.success('League updated');
     return OK;
@@ -239,8 +240,8 @@ export async function addMember(clubId: string, role: 'player' | 'manager', payl
   bump(1, list => [...list, temp]);
   try {
     const saved = role === 'player'
-      ? await addPlayer({ ...payload, club_id: clubId })
-      : await addClubManager({ ...payload, club_id: clubId });
+      ? await addPlayer({ ...payload, club_id: clubId }, opts.files)
+      : await addClubManager({ ...payload, club_id: clubId }, opts.files);
     // swap the temporary row for the server's (real id), without touching counts
     mgmt.set(s => {
       const o = s.clubOverviews[clubId];

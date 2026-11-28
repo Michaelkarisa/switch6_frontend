@@ -10,7 +10,9 @@ import {
   type AdminRevenueData,
 } from '@/lib/api';
 import { useRoleGuard } from '@/lib/auth';
-import { ROLES } from '@/lib/api';
+import { ROLES, hasRole } from '@/lib/api';
+import { FinanceHome } from '@/components/admin/finance-home';
+import { ContentHome } from '@/components/admin/content-home';
 
 function fmt(n: number): string {
   if (n >= 1_000_000) return `${(n/1_000_000).toFixed(1)}M`;
@@ -56,8 +58,8 @@ function InfoRow({ label, value, color }: { label: string; value: string | numbe
   );
 }
 
-export default function AdminDashboardPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+function SuperAdminOverview() {
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   // Cached: returning to the overview shows it instantly and refreshes quietly if it's older than 30s.
   const dashQ = useQuery('admin:dashboard', adminGetDashboard, { staleTime: 30_000 });
@@ -73,12 +75,11 @@ export default function AdminDashboardPage() {
   const sparkline = (revenue?.sparkline as Array<{ date?: string; total_kes?: number }>) ?? [];
 
   return (
-    <PageShell title="Admin Overview">
+    <PageShell title="System overview">
       <div className="fluid-pad flex flex-col gap-4 pb-10 sm:gap-6">
 
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">System Overview</h1>
             <p className="text-[13px] text-[color:var(--muted)] mt-1">Real-time platform health and metrics</p>
           </div>
           <Btn variant="secondary" loading={dashQ.isFetching || revQ.isFetching} icon={<Icon name="refresh" size={14} />} onClick={load}>Refresh</Btn>
@@ -216,4 +217,14 @@ export default function AdminDashboardPage() {
       </div>
     </PageShell>
   );
+}
+/**
+ * Each admin role lands on its own panel with data for its job: finance sees money, bids and vetting;
+ * content sees matches, clubs, leagues and players; the super admin sees the platform overview.
+ */
+export default function AdminHome() {
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
+  if (hasRole(ROLES.SUPERADMIN) || hasRole(ROLES.ADMIN)) return <SuperAdminOverview />;
+  if (hasRole(ROLES.ADMIN_FINANCE)) return <FinanceHome />;
+  return <ContentHome />;
 }

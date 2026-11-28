@@ -2,7 +2,7 @@
 
 import { WizardShell, NextBtn, STEP_HREF } from '@/components/ad-wizard-ui';
 import { Icon } from '@/components/ui';
-import { ROLES, getAdPricing, generalSlotsPrice, isBroadcaster, type BidPeriod } from '@/lib/api';
+import { ROLES, getAdPricing, generalSlotsPrice, periodsForFormat, type BidPeriod } from '@/lib/api';
 import { useRoleGuard } from '@/lib/auth';
 import { useQuery } from '@/lib/query';
 import { wizard, setWizard, adDuration, PERIOD_LABEL, PERIOD_HINT } from '@/lib/ad-wizard';
@@ -11,17 +11,21 @@ const kes = (n: number) => `KES ${n.toLocaleString()}`;
 
 /** Step 3 (general) — choose slots and how many matches; the price follows from both. */
 export default function NewAdGeneral() {
-  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.ADVERTISER]);
   const s = wizard.use(st => st);
   const pricingQ = useQuery('ads:pricing', getAdPricing, { staleTime: 10 * 60_000 });
   const pricing = pricingQ.data;
-  const broadcaster = typeof window !== 'undefined' && isBroadcaster();
 
   const duration = adDuration(s);
   const fileType = s.mediaType ?? 'image';
   const maxMatches = pricing?.max_matches ?? 50;
+  const priceTable = pricing ? pricing.slot_prices[fileType === 'video' ? 'video' : 'image'] : {};
+  // Video takes the whole screen so it only runs at the three breaks; images may also run during either half.
+  const slotOptions = periodsForFormat(fileType === 'video' ? 'video' : 'image');
   const overage = pricing && fileType === 'video' ? Math.max(0, duration - pricing.default_seconds) * pricing.price_per_second : 0;
-  const total = pricing ? generalSlotsPrice(pricing, fileType, duration, s.slots, s.matchCount) : 0;
+  const selfOnly = false;
+  const count = s.matchCount;
+  const total = pricing ? generalSlotsPrice(pricing, fileType, duration, s.slots, count) : 0;
 
   const toggle = (slot: BidPeriod) =>
     setWizard({ slots: s.slots.includes(slot) ? s.slots.filter(x => x !== slot) : [...s.slots, slot] });
@@ -37,9 +41,14 @@ export default function NewAdGeneral() {
 
       <fieldset className="border-0 p-0 m-0 flex flex-col gap-2">
         <legend className="text-[13px] font-medium text-[color:var(--text)] mb-1">When should it play?</legend>
-        {(pricing?.slots ?? ['before_match', 'halftime', 'fulltime'] as BidPeriod[]).map(slot => {
+        <p className="text-[12px] text-[color:var(--muted)] m-0 mb-1">
+          {fileType === 'video'
+            ? 'Video takes the whole screen, so it plays at the start, half-time and full-time. It costs more than an image because it gets the whole audience’s attention.'
+            : `A side image takes a third of the screen, so it is cheaper than video. It shows when the match session goes live and can also repeat every ${pricing?.image_interval_minutes ?? 10} minutes during the first or second half.`}
+        </p>
+        {slotOptions.map(slot => {
           const on = s.slots.includes(slot);
-          const price = pricing ? pricing.slot_prices[slot] + overage : null;
+          const price = pricing ? (priceTable[slot] ?? 0) + overage : null;
           return (
             <label key={slot}
               className={`flex items-center gap-3 rounded-xl border-2 p-3.5 min-h-[64px] cursor-pointer transition-colors
@@ -64,33 +73,25 @@ export default function NewAdGeneral() {
       <div className="flex flex-col gap-2">
         <label htmlFor="match-count" className="text-[13px] font-medium text-[color:var(--text)]">How many matches?</label>
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" aria-label="One fewer match" disabled={s.matchCount <= 1} onClick={() => setCount(s.matchCount - 1)}
+          <button type="button" aria-label="One fewer match" disabled={selfOnly || s.matchCount <= 1} onClick={() => setCount(s.matchCount - 1)}
             className="w-11 h-11 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[20px] leading-none text-[color:var(--text)] cursor-pointer disabled:opacity-45">−</button>
-          <input id="match-count" inputMode="numeric" value={s.matchCount} onChange={e => setCount(Number(e.target.value.replace(/\D/g, '')))}
-            className="h-11 w-20 text-center rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[16px] font-semibold text-[color:var(--text)] outline-none focus:border-green-500/50 focus-visible:ring-2 focus-visible:ring-green-500/25" />
-          <button type="button" aria-label="One more match" disabled={s.matchCount >= maxMatches} onClick={() => setCount(s.matchCount + 1)}
+          <input id="match-count" inputMode="numeric" value={count} disabled={selfOnly} aria-describedby="match-count-help" onChange={e => setCount(Number(e.target.value.replace(/\D/g, '')))}
+            className="h-11 w-20 text-center rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[16px] font-semibold text-[color:var(--text)] outline-none focus:border-green-500/50 focus-visible:ring-2 focus-visible:ring-green-500/25 disabled:opacity-45 disabled:cursor-not-allowed" />
+          <button type="button" aria-label="One more match" disabled={selfOnly || s.matchCount >= maxMatches} onClick={() => setCount(s.matchCount + 1)}
             className="w-11 h-11 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[20px] leading-none text-[color:var(--text)] cursor-pointer disabled:opacity-45">+</button>
           <div className="flex gap-1.5 ml-1 flex-wrap">
             {[1, 5, 10, 20].filter(n => n <= maxMatches).map(n => (
-              <button key={n} type="button" onClick={() => setCount(n)} aria-pressed={s.matchCount === n}
-                className={`h-11 px-3 rounded-lg border text-[13px] font-medium cursor-pointer ${s.matchCount === n ? 'border-green-500/50 bg-green-500/10 text-[color:var(--text)]' : 'border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--muted)]'}`}>
+              <button key={n} type="button" disabled={selfOnly} onClick={() => setCount(n)} aria-pressed={count === n}
+                className={`h-11 px-3 rounded-lg border text-[13px] font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${count === n ? 'border-green-500/50 bg-green-500/10 text-[color:var(--text)]' : 'border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--muted)]'}`}>
                 {n}
               </button>
             ))}
           </div>
         </div>
-        <p className="text-[12px] text-[color:var(--muted)] m-0">Your ad stops being picked once it has appeared in this many matches (up to {maxMatches}).</p>
+        <p id="match-count-help" className="text-[12px] text-[color:var(--muted)] m-0">
+          {`Your ad stops being picked once it has appeared in this many matches (up to ${maxMatches}).`}
+        </p>
       </div>
-
-      {broadcaster && (
-        <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
-          <input type="checkbox" className="mt-1 w-5 h-5 accent-[color:var(--green)]" checked={s.selfAdvertise} onChange={e => setWizard({ selfAdvertise: e.target.checked })} />
-          <span>
-            <span className="block text-[14px] text-[color:var(--text)]">Only show it on my own broadcasts</span>
-            <span className="block text-[12px] text-[color:var(--muted)]">Other broadcasters’ matches won’t carry this ad.</span>
-          </span>
-        </label>
-      )}
 
       {/* Price */}
       <section aria-live="polite" className="broadcast-card rounded-xl p-4 flex flex-col gap-2">
@@ -100,11 +101,11 @@ export default function NewAdGeneral() {
         ) : pricing && (
           <>
             {s.slots.map(slot => {
-              const each = pricing.slot_prices[slot] + overage;
+              const each = (priceTable[slot] ?? 0) + overage;
               return (
                 <div key={slot} className="flex items-baseline justify-between gap-3 text-[13px]">
-                  <span className="text-[color:var(--muted)]">{PERIOD_LABEL[slot]} · {kes(each)} × {s.matchCount} {s.matchCount === 1 ? 'match' : 'matches'}</span>
-                  <span className="text-[color:var(--text)] tabular-nums">{kes(each * s.matchCount)}</span>
+                  <span className="text-[color:var(--muted)]">{PERIOD_LABEL[slot]} · {kes(each)} × {count} {count === 1 ? 'match' : 'matches'}</span>
+                  <span className="text-[color:var(--text)] tabular-nums">{kes(each * count)}</span>
                 </div>
               );
             })}

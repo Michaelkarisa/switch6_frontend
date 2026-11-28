@@ -28,7 +28,7 @@ function HealthDot({ ok }: { ok: boolean }) {
 }
 
 export default function AdminSystemPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN]);
 
   const [notice,  setNotice]  = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [acting,  setActing]  = useState<string | null>(null);
@@ -100,7 +100,6 @@ export default function AdminSystemPage() {
       <div className="fluid-pad flex flex-col gap-4 pb-10 sm:gap-5">
 
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">System</h1>
           <Btn variant="secondary" loading={healthQ.isFetching || jobsQ.isFetching} icon={<Icon name="refresh" size={14} />} onClick={load}>Refresh</Btn>
         </div>
 

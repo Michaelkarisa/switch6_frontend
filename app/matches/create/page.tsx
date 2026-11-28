@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Home, Plane, Trophy, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { PageShell, Icon } from '@/components/ui';
 import { invalidateQueries } from '@/lib/query';
+import { loadPersisted, savePersisted, clearPersisted, persistedKeys } from '@/lib/drafts';
 import { searchClubsCached, searchLeaguesCached, searchRefereesCached } from '@/lib/queries';
 import { refreshListsIfLoaded } from '@/lib/management-store';
 import { useRoleGuard } from '@/lib/auth';
@@ -17,6 +18,8 @@ import {
   addReferee,
   addLeague,
   addMatch,
+  getLeagueFixtures,
+  type LeagueFixtureOption,
   ROLES,
   type Club,
   type Referee,
@@ -27,7 +30,7 @@ const FORMATIONS = ['4-3-3', '4-4-2', '4-2-3-1', '3-5-2', '3-4-3', '5-3-2', '4-5
 const STATUSES = ['upcoming', 'scheduled', 'live'];
 
 export default function CreateMatchPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
 
   const [venue, setVenue] = useState('');
@@ -42,6 +45,11 @@ export default function CreateMatchPage() {
   const [referee, setReferee] = useState<Referee | null>(null);
   const [league, setLeague] = useState<League | null>(null);
   const [leagueType, setLeagueType] = useState<'League' | 'Friendly'>('League');
+
+  // League fixtures (the league's official match). Optional: reference one, or create this as the fixture itself.
+  const [fixtures, setFixtures] = useState<LeagueFixtureOption[]>([]);
+  const [fixtureId, setFixtureId] = useState<string | null>(null);
+  const [asFixture, setAsFixture] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -73,9 +81,45 @@ export default function CreateMatchPage() {
 
   const [showNewLeague, setShowNewLeague] = useState(false);
   const [newLeagueName, setNewLeagueName] = useState('');
+  // The full league name is the name plus the season (e.g. "... Shield Cup 2026/2027"); region is required too.
+  const [newLeagueSeason, setNewLeagueSeason] = useState(String(new Date().getFullYear()));
+  const [newLeagueRegion, setNewLeagueRegion] = useState('National');
   const [savingLeague, setSavingLeague] = useState(false);
 
   const searchTimeout = useRef<NodeJS.Timeout | undefined>(undefined);
+
+  // ── Draft: everything typed or picked here is saved as you go, so a refresh, crash or lost
+  // connection doesn't send you back to the start. It is cleared when the match is created.
+  const draftKey = persistedKeys.createMatch(UserPrefs.get()?.id ?? 'anon');
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+  useEffect(() => {
+    const d = loadPersisted<{
+      venue: string; date: string; time: string; status: string; homeFormation: string; awayFormation: string;
+      homeClub: Club | null; awayClub: Club | null; referee: Referee | null; league: League | null; leagueType: 'League' | 'Friendly';
+    }>(draftKey);
+    if (d) {
+      setVenue(d.venue ?? ''); setDate(d.date ?? ''); setTime(d.time ?? ''); setStatus(d.status ?? 'upcoming');
+      setHomeFormation(d.homeFormation ?? '4-4-2'); setAwayFormation(d.awayFormation ?? '4-4-2');
+      setHomeClub(d.homeClub ?? null); setAwayClub(d.awayClub ?? null); setReferee(d.referee ?? null);
+      setLeague(d.league ?? null); setLeagueType(d.leagueType ?? 'League');
+      setDraftRestored(true);
+    }
+    setDraftReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!draftReady) return;
+    const empty = !venue && !date && !time && !homeClub && !awayClub && !referee && !league;
+    if (empty) { clearPersisted(draftKey); return; }
+    const t = setTimeout(() => savePersisted(draftKey, { venue, date, time, status, homeFormation, awayFormation, homeClub, awayClub, referee, league, leagueType }), 300);
+    return () => clearTimeout(t);
+  }, [draftReady, draftKey, venue, date, time, status, homeFormation, awayFormation, homeClub, awayClub, referee, league, leagueType]);
+  const discardDraft = () => {
+    clearPersisted(draftKey);
+    setVenue(''); setDate(''); setTime(''); setStatus('upcoming'); setHomeFormation('4-4-2'); setAwayFormation('4-4-2');
+    setHomeClub(null); setAwayClub(null); setReferee(null); setLeague(null); setLeagueType('League'); setDraftRestored(false);
+  };
 
   const inputClass =
     'w-full h-[42px] px-3 rounded-[7px] border border-[var(--border)] bg-[var(--field-bg)] text-[14px] text-[var(--text)] font-normal outline-none placeholder:text-[var(--faint)] focus:border-[var(--green)] focus:ring-2 focus:ring-[var(--green)]/10';
@@ -145,6 +189,7 @@ export default function CreateMatchPage() {
     try {
       const club = await addClub({
         name: newClubName,
+        display_name: newClubName.trim().slice(0, 10),   // required by the API (max 10 characters)
         city: newClubCity,
         stadium: newClubStadium,
         logo_url: newClubUrl,
@@ -185,10 +230,12 @@ export default function CreateMatchPage() {
   };
 
   const handleCreateLeague = async () => {
-    if (!newLeagueName) return;
+    if (!newLeagueName.trim()) return setError('Enter the league name.');
+    if (!/^\d{4}(\/\d{4})?$/.test(newLeagueSeason.trim())) return setError('Season looks like 2026 or 2026/2027.');
+    if (!newLeagueRegion.trim()) return setError('Enter the league’s region.');
     setSavingLeague(true);
     try {
-      setLeague(await addLeague({ name: newLeagueName, type: 'League' }));
+      setLeague(await addLeague({ leaguename: newLeagueName.trim(), season: newLeagueSeason.trim(), region: newLeagueRegion.trim(), type: 'League' }));
       invalidateQueries('search:leagues'); refreshListsIfLoaded();
       setShowNewLeague(false);
       setNewLeagueName('');
@@ -200,6 +247,20 @@ export default function CreateMatchPage() {
       setSavingLeague(false);
     }
   };
+
+  // Once league, clubs and date/time are set, look for the league's own match at that exact time.
+  useEffect(() => {
+    setFixtureId(null);
+    if (leagueType !== 'League' || !league || !homeClub || !awayClub || !date || !time || asFixture) { setFixtures([]); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const list = await getLeagueFixtures(league.id, new Date(`${date}T${time}:00.000Z`).toISOString(), homeClub.id, awayClub.id);
+        if (!cancelled) setFixtures(list.filter(f => !f.already_linked));
+      } catch { if (!cancelled) setFixtures([]); }   // not required: no lookup just means create as usual
+    }, 400);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [leagueType, league, homeClub, awayClub, date, time, asFixture]);
 
   const handleSubmit = async () => {
     if (!homeClub || !awayClub) return setError('Please select both home and away clubs');
@@ -218,15 +279,18 @@ export default function CreateMatchPage() {
         home_club_id: homeClub.id,
         away_club_id: awayClub.id,
         match_date: matchDateTime,
-        status,
+        status: status === 'upcoming' ? 'scheduled' : status,   // the API's name for an upcoming match
         venue,
         referee_id: referee?.id,
         league_id: leagueType === 'Friendly' ? null : league?.id,
         home_formation: homeFormation,
         away_formation: awayFormation,
+        ...(asFixture ? { is_league_fixture: true } : {}),
+        ...(!asFixture && fixtureId ? { league_match_id: fixtureId } : {}),
       });
+      clearPersisted(draftKey);   // saved: the draft has done its job
       invalidateQueries('matches'); invalidateQueries('dashboard'); // the matches list and dashboard pick up the new match
-      setSuccess('Match created successfully!');
+      setSuccess(asFixture ? 'League match created. Each club’s match was created for its broadcaster.' : 'Match created successfully!');
       setTimeout(() => router.push('/matches'), 1500);
     } catch (e: any) {
       setError(e.message || 'Failed to create match');
@@ -256,9 +320,15 @@ export default function CreateMatchPage() {
     <PageShell title="Create Match">
       <div className="w-full p-6 pb-10">
         <div className="mb-7">
-          <h1 className="mb-3 text-[15px] font-medium text-[color:var(--text)] tracking-[-0.01em]">Create Match</h1>
           <p className="text-sm text-[var(--muted)]">Set up a new match, select clubs and configure details</p>
         </div>
+
+        {draftRestored && (
+          <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-500/25 bg-blue-500/[.07] px-4 py-3 text-sm text-[var(--text)]">
+            <span>We restored what you were working on. Your progress is saved automatically.</span>
+            <button type="button" onClick={discardDraft} className="h-9 rounded-lg border border-[var(--border)] bg-transparent px-3 text-[13px] font-medium text-[var(--text)] cursor-pointer hover:bg-[var(--surface2)]">Start over</button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</div>
@@ -447,6 +517,36 @@ export default function CreateMatchPage() {
           )}
         </div>
 
+        {/* ── League match (optional) ───────────────────────── */}
+        {leagueType === 'League' && league && (
+          <div className={cardClass}>
+            <h2 className="mb-1 text-[15px] font-medium text-[color:var(--text)] tracking-[-0.01em]">
+              League match <span className="text-sm font-normal text-[var(--muted)]">(optional)</span>
+            </h2>
+
+            <label className="flex items-start gap-2 min-h-11 py-2 text-[13px] text-[color:var(--text)] cursor-pointer">
+              <input type="checkbox" className="mt-1 w-4 h-4" checked={asFixture} onChange={e => setAsFixture(e.target.checked)} />
+              <span>
+                I manage this league: create the official league match
+                <span className="block text-[12px] text-[var(--muted)]">Each club’s broadcaster gets their own match automatically. The league score is the average of their scores once played.</span>
+              </span>
+            </label>
+
+            {!asFixture && fixtures.length > 0 && (
+              <div className="mt-2 flex flex-col gap-2" role="radiogroup" aria-label="League matches at this time">
+                <p className="text-[12px] text-[var(--muted)] m-0">The league has a match at this date and time. Link yours to it, or skip.</p>
+                {fixtures.map(f => (
+                  <label key={f.id} className={`flex items-center gap-3 min-h-11 px-3 rounded-lg border cursor-pointer text-[13px] text-[color:var(--text)] ${fixtureId === f.id ? 'border-green-500/50 bg-green-500/10' : 'border-[color:var(--border)]'}`}>
+                    <input type="radio" name="league-match" checked={fixtureId === f.id} onChange={() => setFixtureId(f.id)} />
+                    <span className="flex-1 min-w-0 truncate">{f.home.name} vs {f.away.name}{f.venue ? ` · ${f.venue}` : ''}</span>
+                  </label>
+                ))}
+                {fixtureId && <button type="button" onClick={() => setFixtureId(null)} className="self-start text-[12px] text-[color:var(--green)] bg-transparent border-none cursor-pointer min-h-9">Don’t link</button>}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Referee ───────────────────────────────────────── */}
         <div className={cardClass}>
           <h2 className="mb-3 text-[15px] font-medium text-[color:var(--text)] tracking-[-0.01em]">
@@ -533,6 +633,9 @@ export default function CreateMatchPage() {
       {showNewLeague && (
         <Modal title="Create League" onClose={() => setShowNewLeague(false)}>
           <Field label="League Name *" value={newLeagueName} onChange={setNewLeagueName} inputClass={inputClass} labelClass={labelClass} />
+          <Field label="Season * (2026 or 2026/2027)" value={newLeagueSeason} onChange={setNewLeagueSeason} inputClass={inputClass} labelClass={labelClass} />
+          <Field label="Region *" value={newLeagueRegion} onChange={setNewLeagueRegion} inputClass={inputClass} labelClass={labelClass} />
+          {newLeagueName.trim() && <p className="text-[12px] text-[var(--muted)] m-0">Full name: <strong>{`${newLeagueName.trim()} ${newLeagueSeason.trim()}`.trim()}</strong></p>}
           <ModalActions onCancel={() => setShowNewLeague(false)} onConfirm={handleCreateLeague} loading={savingLeague} confirmText="Create" />
         </Modal>
       )}

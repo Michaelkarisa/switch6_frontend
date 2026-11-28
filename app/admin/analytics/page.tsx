@@ -26,7 +26,7 @@ import {
 import { useQuery } from '@/lib/query';
 import { useViewState } from '@/lib/view-state';
 import { useRoleGuard }    from '@/lib/auth';
-import { ROLES }           from '@/lib/api';
+import { ROLES, fmtMoney, hasAdminScope, isSuperAdmin } from '@/lib/api';
 import {
   TrendingUp, TrendingDown, BarChart3, Users, DollarSign,
   ShoppingCart, Activity, RefreshCw, Monitor, Smartphone,
@@ -51,10 +51,8 @@ type Tab =
 type ChartType = 'area' | 'bar' | 'line';
 
 // ─── helpers ─────────────────────────────────────────────────
-const kes  = (n?: number) =>{
-console.log("number",n);
-  return `KES ${(n ?? 0).toLocaleString()}`;
-}
+// Amounts can arrive as numbers or numeric strings, so every formatter goes through Number().
+const kes  = (n?: number | string | null) => fmtMoney(n);
 
 const fmt  = (n: number) =>
   n >= 1_000_000 ? `${(n/1_000_000).toFixed(1)}M` :
@@ -223,7 +221,7 @@ function PieCard({
                 dataKey="value" nameKey="name">
                 {data.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
               </Pie>
-              <Tooltip formatter={(v: unknown) => [(v as number).toLocaleString(), '']} />
+              <Tooltip formatter={(v: unknown) => [Number(v ?? 0).toLocaleString(), '']} />
               <Legend iconType="circle" iconSize={8}
                 formatter={(v) => <span className="text-[11px] text-[color:var(--muted)]">{v}</span>} />
             </PieChart>
@@ -239,7 +237,7 @@ function PieCard({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-[color:var(--text)]">
-                    {d.value.toLocaleString()}
+                    {Number(d.value ?? 0).toLocaleString()}
                   </span>
                   <span className="text-[color:var(--muted)] w-10 text-right">
                     {total > 0 ? Math.round(d.value / total * 100) : 0}%
@@ -255,13 +253,19 @@ function PieCard({
 }
 
 // ─── Revenue tab ─────────────────────────────────────────────
-function RevenueCharts({ data, loading }: { data: RevenueRow[]; loading: boolean }) {
+function RevenueCharts({ data: rawData, loading }: { data: RevenueRow[]; loading: boolean }) {
+  // `total` may be a string; convert once so every computation below is numeric.
+  const data = useMemo(() => rawData.map(r => ({
+    ...r,
+    total: Number(r.total ?? 0),
+    transactions: Number(r.transactions ?? 0),
+  })), [rawData]);
   const [chartType, setChartType] = useState<ChartType>('area');
   const totalRevenue   = useMemo(() => data.reduce((s, r) => s + r.total, 0), [data]);
   const totalTx        = useMemo(() => data.reduce((s, r) => s + r.transactions, 0), [data]);
   const avgDaily       = useMemo(() => data.length ? Math.round(totalRevenue / data.length) : 0, [data, totalRevenue]);
   const peakDay        = useMemo(() => data.reduce((b, r) => r.total > b.total ? r : b,
-    data[0] ?? { date: '—', total_kes: 0, transactions: 0 }), [data]);
+    data[0] ?? { date: '—', total: 0, transactions: 0, currency: 'KES' }), [data]);
   const revChange      = pctChg(data.map(r => r.total));
   const txChange       = pctChg(data.map(r => r.transactions));
 
@@ -299,7 +303,7 @@ function RevenueCharts({ data, loading }: { data: RevenueRow[]; loading: boolean
               <XAxis dataKey="date" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={v => fmt(v)} width={52} />
               <Tooltip content={<ChartTooltip formatter={kes} />} />
-              <Bar dataKey="total_kes" name="Revenue" fill={GREEN} radius={[3,3,0,0]} />
+              <Bar dataKey="total" name="Revenue" fill={GREEN} radius={[3,3,0,0]} />
             </BarChart>
           ) : chartType === 'line' ? (
             <LineChart data={data} margin={{ top:4, right:4, bottom:0, left:0 }}>
@@ -307,7 +311,7 @@ function RevenueCharts({ data, loading }: { data: RevenueRow[]; loading: boolean
               <XAxis dataKey="date" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={v => fmt(v)} width={52} />
               <Tooltip content={<ChartTooltip formatter={kes} />} />
-              <Line type="monotone" dataKey="total_kes" name="Revenue" stroke={GREEN} strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="total" name="Revenue" stroke={GREEN} strokeWidth={2} dot={false} />
             </LineChart>
           ) : (
             <AreaChart data={data} margin={{ top:4, right:4, bottom:0, left:0 }}>
@@ -321,7 +325,7 @@ function RevenueCharts({ data, loading }: { data: RevenueRow[]; loading: boolean
               <XAxis dataKey="date" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={v => fmt(v)} width={52} />
               <Tooltip content={<ChartTooltip formatter={kes} />} />
-              <Area type="monotone" dataKey="total_kes" name="Revenue" stroke={GREEN} strokeWidth={2} fill="url(#revGrad)" />
+              <Area type="monotone" dataKey="total" name="Revenue" stroke={GREEN} strokeWidth={2} fill="url(#revGrad)" />
             </AreaChart>
           )}
         </ResponsiveContainer>
@@ -1009,11 +1013,24 @@ function LogCharts({ data, loading }: { data: AdminLogAnalyticsData | null; load
 
 // ─── Page ─────────────────────────────────────────────────────
 export default function AdminAnalyticsPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   // Tab, period and audit filters are remembered; each tab/period combination is cached.
-  const [tab,  setTab]  = useViewState<Tab>('admin:analytics:tab', 'revenue');
+  const [pickedTab,  setTab]  = useViewState<Tab>('admin:analytics:tab', 'growth');
   const [days, setDays] = useViewState('admin:analytics:days', 30);
+
+  // Revenue and ad performance are finance data; matches and devices are content data; logs and the audit trail are for super admins only.
+  const ALL_TABS: { key: Tab; label: string; icon: ReactNode; scope?: 'finance' | 'content' | 'super' }[] = [
+    { key: 'revenue',  label: 'Revenue',    icon: <DollarSign size={13}/>, scope: 'finance' },
+    { key: 'growth',   label: 'Users',      icon: <Users size={13}/> },
+    { key: 'matches',  label: 'Matches',    icon: <Tv size={13}/>, scope: 'content' },
+    { key: 'ads',      label: 'Ads',        icon: <Eye size={13}/>, scope: 'finance' },
+    { key: 'devices',  label: 'Devices',    icon: <Monitor size={13}/>, scope: 'content' },
+    { key: 'logs',     label: 'Log Metrics',icon: <Activity size={13}/>, scope: 'super' },
+    { key: 'audit',    label: 'Audit Logs', icon: <BarChart3 size={13}/>, scope: 'super' },
+  ];
+  const TABS = ALL_TABS.filter(t => !t.scope || (t.scope === 'super' ? isSuperAdmin() : hasAdminScope(t.scope)));
+  const tab: Tab = TABS.some(t => t.key === pickedTab) ? pickedTab : (TABS[0]?.key ?? 'growth');
 
   // Audit filters
   const [auditPage,        setAuditPage]        = useViewState('admin:analytics:auditpage', 1);
@@ -1058,15 +1075,6 @@ export default function AdminAnalyticsPage() {
 
   const switchTab = (t: Tab) => { setTab(t); setAuditPage(1); };
 
-  const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
-    { key: 'revenue',  label: 'Revenue',    icon: <DollarSign size={13}/> },
-    { key: 'growth',   label: 'Users',      icon: <Users size={13}/> },
-    { key: 'matches',  label: 'Matches',    icon: <Tv size={13}/> },
-    { key: 'ads',      label: 'Ads',        icon: <Eye size={13}/> },
-    { key: 'devices',  label: 'Devices',    icon: <Monitor size={13}/> },
-    { key: 'logs',     label: 'Log Metrics',icon: <Activity size={13}/> },
-    { key: 'audit',    label: 'Audit Logs', icon: <BarChart3 size={13}/> },
-  ];
 
   const showPeriod = !['audit'].includes(tab);
 
@@ -1075,7 +1083,6 @@ export default function AdminAnalyticsPage() {
       <div className="fluid-pad flex flex-col gap-3 pb-10 sm:gap-4">
 
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Analytics</h1>
           <Btn variant="secondary" loading={!!active?.isFetching} icon={<RefreshCw size={14} />} onClick={load}>Refresh</Btn>
         </div>
 

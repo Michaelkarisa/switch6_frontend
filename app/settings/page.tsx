@@ -3,23 +3,26 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell, Icon } from '@/components/ui';
 import { useRoleGuard, getRoleLabel, getRoleColor } from '@/lib/auth';
-import { UserPrefs, changePassword, getUserRole, ROLES } from '@/lib/api';
+import { UserPrefs, changePassword, getUserRole, ROLES, getUserSettings, updateUserSettings, updateUserProfile, type UserSettings } from '@/lib/api';
+import { useTheme } from '@/lib/ThemeContext';
 
-type Prefs = {
-  notifications: boolean; darkMode: boolean; autoSave: boolean;
-  streamQuality: string; language: string; timezone: string;
-};
+type Prefs = UserSettings;
+
+const TIMEZONES = ['Africa/Nairobi', 'UTC', 'Africa/Lagos', 'Africa/Johannesburg', 'Europe/London', 'Asia/Dubai', 'America/New_York'];
 
 export default function SettingsPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADVERTISER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.ADVERTISER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
+  const { setMode } = useTheme();
 
   const [prefs, setPrefs] = useState<Prefs>({
-    notifications: true, darkMode: true, autoSave: true,
-    streamQuality: '1080p', language: 'en', timezone: 'UTC',
+    match_notifications: true, email_notifications: true, lineup_auto_save: true,
+    theme: 'light', language: 'en', timezone: 'Africa/Nairobi',
   });
+  const [loading,  setLoading]  = useState(true);
   const [saving,   setSaving]   = useState(false);
   const [saved,    setSaved]    = useState(false);
+  const [error,    setError]    = useState<string | null>(null);
   const [profile,  setProfile]  = useState({ name: '', email: '', phone: '' });
   const [role,     setRole]     = useState<string | null>(null);
   const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
@@ -30,32 +33,48 @@ export default function SettingsPage() {
     setProfile({ name: user.name ?? '', email: user.email ?? '', phone: user.phone ?? '' });
     setRole(getUserRole());
 
-    setPrefs({streamQuality:`${user.quality}p`,language: 'en', timezone: 'UTC',notifications: true, darkMode: true, autoSave: true,});
+    // Preferences live on the server so they follow the user across devices.
+    getUserSettings()
+      .then(setPrefs)
+      .catch(() => setError('Could not load your saved preferences. Showing defaults.'))
+      .finally(() => setLoading(false));
   }, [router]);
 
   const handleSave = async () => {
     setSaving(true);
+    setError(null);
     try {
       const user = UserPrefs.get();
       if (!user) { router.replace('/login'); return; }
+
       const wants = password.current || password.next || password.confirm;
       if (wants) {
         if (!password.current)                   throw new Error('Current password is required');
-        if (password.next.length < 6)            throw new Error('New password too short');
+        if (password.next.length < 8)            throw new Error('New password must be at least 8 characters');
         if (password.next !== password.confirm)  throw new Error('Passwords do not match');
+      }
+
+      const [updatedProfile, updatedPrefs] = await Promise.all([
+        updateUserProfile({ name: profile.name, email: profile.email, phone: profile.phone }),
+        updateUserSettings(prefs),
+      ]);
+      if (wants) {
         await changePassword({ old_password: password.current, new_password: password.next });
         setPassword({ current: '', next: '', confirm: '' });
       }
-      UserPrefs.save({ ...user, name: profile.name, email: profile.email, phone: profile.phone });
+
+      UserPrefs.save({ ...user, name: updatedProfile.name, email: updatedProfile.email, phone: updatedProfile.phone });
+      setPrefs(updatedPrefs);
+      setMode(updatedPrefs.theme);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err: any) {
-      alert(err?.message || 'Failed to save settings');
+      setError(err?.message || 'Failed to save settings');
     } finally { setSaving(false); }
   };
 
-  const toggle = (key: keyof Prefs) => setPrefs(p => ({ ...p, [key]: !p[key] }));
-  const select = (key: keyof Prefs, value: string) => setPrefs(p => ({ ...p, [key]: value }));
+  const toggle = (key: 'match_notifications' | 'email_notifications' | 'lineup_auto_save') => setPrefs(p => ({ ...p, [key]: !p[key] }));
+  const select = (key: 'theme' | 'language' | 'timezone', value: string) => setPrefs(p => ({ ...p, [key]: value } as Prefs));
 
   return (
     <PageShell title="Settings">
@@ -97,22 +116,19 @@ export default function SettingsPage() {
           </Section>
 
           <Section title="Preferences" icon="settings">
-            <Toggle label="Match notifications" sub="Live event alerts"    value={prefs.notifications} onChange={() => toggle('notifications')} />
-            <Toggle label="Auto-save lineups"   sub="Instant save on edit" value={prefs.autoSave}      onChange={() => toggle('autoSave')} />
+            <Toggle label="Match notifications" sub="Live event alerts in the bell" value={prefs.match_notifications} onChange={() => toggle('match_notifications')} />
+            <Toggle label="Email notifications" sub="Important messages by email"   value={prefs.email_notifications} onChange={() => toggle('email_notifications')} />
+            <Toggle label="Auto-save lineups"   sub="Instant save on edit"          value={prefs.lineup_auto_save}    onChange={() => toggle('lineup_auto_save')} />
+            <SelectField label="Theme"    value={prefs.theme}    options={['light', 'dark', 'night']} onChange={(v: string) => { select('theme', v); setMode(v as 'light' | 'dark' | 'night'); }} />
+            <SelectField label="Timezone" value={prefs.timezone} options={TIMEZONES} onChange={(v: string) => select('timezone', v)} />
           </Section>
-           {/*role == "broadcaster" && (
-          <Section title="Stream" icon="video">
-            <SelectField label="Quality"  value={prefs.streamQuality} options={['480p','720p','1080p','4K']} onChange={(v: string) => select('streamQuality', v)} />
-            <SelectField label="Language" value={prefs.language}      options={['en','fr','es','de','pt']} onChange={(v: string) => select('language', v)} />
-            <SelectField label="Timezone" value={prefs.timezone}      options={['UTC','UTC+1','UTC+2','UTC+3','UTC+5:30','UTC+8','UTC-5','UTC-8']}  onChange={(v: string) => select('timezone', v)} />
-          </Section>
-          )*/}
           <div className="lg:col-span-2 flex items-center gap-3 flex-wrap">
-            <button onClick={handleSave} disabled={saving}
+            <button onClick={handleSave} disabled={saving || loading}
               className="flex h-10 items-center gap-2 rounded-lg bg-[color:var(--green)] px-5 text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60">
               {saving ? <span className="spinner" /> : <Icon name="check" size={15} />}
               {saving ? 'Saving…' : 'Save changes'}
             </button>
+            {error && <span role="alert" className="text-[13px] font-medium text-[color:var(--red)]">{error}</span>}
             {saved && (
               <span className="flex items-center gap-1.5 text-[13px] font-medium text-[color:var(--green)]">
                 <Icon name="check" size={14} /> Saved

@@ -1,12 +1,30 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, MotionConfig } from 'framer-motion';
 import {
-  BarChart3, ChevronRight, Clapperboard, Download,
-  Gavel, HandCoins, Layers, Megaphone, Play, Radio, RadioTower, Share2,
-  ShieldCheck, Signal, Smartphone, Users, Workflow, Wallet,
+  BarChart3,
+  Camera,
+  Check,
+  ChevronRight,
+  Download,
+  Eye,
+  FileText,
+  Globe,
+  History,
+  Layers,
+  MapPin,
   MonitorPlay,
+  Play,
+  RadioTower,
+  Smartphone,
+  Target,
+  TrendingUp,
+  Users,
+  Video,
+  Workflow,
+  HandCoins,
+  Megaphone,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Icon } from '@/components/ui';
@@ -17,131 +35,241 @@ const toneColor:  Record<Tone, string> = { green: 'var(--green)', blue: 'var(--b
 const toneBg:     Record<Tone, string> = { green: 'rgba(10,143,82,.12)', blue: 'rgba(26,95,212,.12)', gold: 'rgba(143,101,0,.12)', red: 'rgba(192,41,29,.12)' };
 const toneBorder: Record<Tone, string> = { green: 'rgba(10,143,82,.30)', blue: 'rgba(26,95,212,.30)', gold: 'rgba(143,101,0,.30)', red: 'rgba(192,41,29,.30)' };
 
-const actions = [
-  { icon: Radio,     title: 'Broadcaster', label: 'Matches, lineups & streams', href: '/register?role=broadcaster', tone: 'green' as Tone },
-  { icon: Megaphone, title: 'Advertiser',  label: 'Campaigns & bid slots',      href: '/register?role=advertiser',  tone: 'gold'  as Tone },
-];
+const CLUB_SIGNUP = '/register?role=broadcaster';
 
-const stats = [
-  { value: '3',    label: 'Ad periods per match', icon: Clapperboard },
-  { value: '5',    label: 'Bid slots per period',  icon: Gavel        },
-  { value: '4',    label: 'Stream quality tiers',  icon: Layers       },
-];
+/* ── Content ───────────────────────────────────────────────────────────── */
 
-const broadcastFeatures = [
-  { 
-    icon: Smartphone, 
-    title: 'Multi-Angle Phone Capture', 
-    desc: 'Deploy multiple smartphones around the pitch to capture steady, immersive angles. Eliminates the need for heavy production hardware or a single operator trying to be everywhere at once.', 
-    tone: 'green' as Tone 
+const problems = [
+  {
+    icon: MapPin, tone: 'red' as Tone,
+    title: 'Away fans stay at home',
+    desc: 'Supporters watch you at your home ground. When you play away, very few can travel, so most of your fans never see you play and your away form stays invisible.',
   },
-  { 
-    icon: Workflow, 
-    title: 'Real-Time Server-Side Switching', 
-    desc: 'The server ingests all active smartphone streams simultaneously. The host director can seamlessly cut between camera angles in real-time, ensuring the best view of the action is always live.', 
-    tone: 'blue' as Tone 
+  {
+    icon: Eye, tone: 'gold' as Tone,
+    title: 'A full touchline isn’t evidence',
+    desc: 'A good home crowd feels like an audience. But sponsors don’t invest on a feeling. They look at the numbers first, and most clubs have no numbers to show.',
   },
-  { 
-    icon: Layers, 
-    title: 'Hardware-Accelerated GStreamer Overlays', 
-    desc: 'Custom broadcast widgets are composited directly into the video stream via GStreamer, generating a polished, low-latency HLS copy with zero client-side rendering lag for viewers.', 
-    tone: 'gold' as Tone 
+  {
+    icon: Video, tone: 'blue' as Tone,
+    title: 'Production feels out of reach',
+    desc: 'Graphics designers, OBS, camera settings, muxing several cameras together. For a volunteer-run club that is a headache, so matches go unstreamed or get filmed on one shaky phone.',
   },
-  { 
-    icon: MonitorPlay, 
-    title: 'Live Match Graphics Package', 
-    desc: 'A full broadcast-grade overlay suite baked into the stream: score and match clock with phase indicators (1ST, 2ND, HT, FT, ET), lineup formations mirroring your website, animated substitutions with jersey numbers, instant replay triggers, and sponsor ad slots.', 
-    tone: 'green' as Tone 
+  {
+    icon: History, tone: 'green' as Tone,
+    title: 'Matches vanish at full time',
+    desc: 'With no record of goals, cards, lineups and minutes, there is no history to review and no evidence to plan the next match from.',
   },
 ];
 
-const features = [
-  { icon: Smartphone,  title: 'Mobile broadcasting',   desc: 'Stream matches straight from a phone — no separate production hardware needed.',            metric: 'Broadcaster', tone: 'green' as Tone },
-  { icon: Users,       title: 'Match & squad setup',   desc: 'Create fixtures, build formations, and manage starting lineups and substitutes.',            metric: 'Broadcaster', tone: 'blue'  as Tone },
-  { icon: Share2,      title: 'Share lineups',         desc: 'Send a saved lineup to another broadcaster and import it straight into their match.',        metric: 'New',         tone: 'gold'  as Tone },
-  { icon: Megaphone,   title: 'General campaigns',     desc: 'Advertisers upload an image or video ad and let it run across eligible matches.',             metric: 'Advertiser',  tone: 'blue'  as Tone },
-  { icon: Gavel,       title: 'Bid for premium slots', desc: 'Bid for one of 5 ad slots before kickoff, at half-time, or full-time on high-traction matches.', metric: 'Advertiser', tone: 'red'   as Tone },
-  { icon: HandCoins,   title: 'Broadcaster revenue share', desc: 'Broadcasters earn a share of the ad revenue their own matches generate.',                  metric: 'Payout',      tone: 'green' as Tone },
+const chain = [
+  { step: 'Fans can see you', note: 'Home, away and far away' },
+  { step: 'The audience is counted', note: 'Numbers for every match' },
+  { step: 'Sponsors see proof', note: 'A report you can send' },
+  { step: 'The club gets funded', note: 'To grow, travel and win' },
 ];
+
+const steps = [
+  {
+    icon: Users,
+    title: 'Set up the match',
+    desc: 'Add the fixture, your squad and your formation. Lineups and on-screen graphics follow from that. You don’t need a designer.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Place the phones, tap Go live',
+    desc: 'Put one phone on the touchline and two more at other angles. Switch6 combines the feeds on its servers, so there is no OBS, no camera settings and no muxing.',
+  },
+  {
+    icon: Eye,
+    title: 'Fans watch. You keep the evidence.',
+    desc: 'Fans follow live with the scoreboard, clock, lineups and substitutions on screen. Afterwards every event and audience number is saved to your match history.',
+  },
+];
+
+const pillars = [
+  {
+    icon: Workflow, tone: 'blue' as Tone, title: 'Easy to set up',
+    lead: 'No technical know-how, no extra kit.',
+    points: ['Fixtures, squads and formations in a few taps', 'Share a saved lineup with another club’s broadcaster', 'Everything runs from your phone'],
+  },
+  {
+    icon: Camera, tone: 'green' as Tone, title: 'Broadcast like a TV channel',
+    lead: 'Up to three angles from ordinary phones.',
+    points: ['You choose the angle fans see, live', 'Scoreboard and clock with 1ST, 2ND, HT, FT and ET', 'Lineups, formations and animated substitutions with jersey numbers', 'Instant replay triggers'],
+  },
+  {
+    icon: Globe, tone: 'gold' as Tone, title: 'Reach fans wherever they are',
+    lead: 'Your supporters don’t have to travel.',
+    points: ['Home, away and from far away', 'A steady, multi-angle picture that feels like TV', 'Pick the stream quality that suits your data, from 480p up to 4K'],
+  },
+  {
+    icon: BarChart3, tone: 'green' as Tone, title: 'Prove your audience',
+    lead: 'Real numbers from your own matches.',
+    points: ['Viewers for every match', 'Audience by platform and by minute of the match', 'Biggest and average match audience', 'Download a PDF or CSV to send a sponsor'],
+  },
+  {
+    icon: TrendingUp, tone: 'blue' as Tone, title: 'Review and restrategize',
+    lead: 'Learn from every match, then plan the next.',
+    points: ['Every goal, card and substitution recorded with its minute', 'A history of all your matches', 'Reports on results, goals by minute and discipline', 'Compare periods to see if you are improving'],
+  },
+  {
+    icon: HandCoins, tone: 'gold' as Tone, title: 'Fund the club',
+    lead: 'Turn the audience you can prove into income.',
+    points: ['Run your local sponsor’s ad on your own broadcasts: before kick-off, at half-time, at full time', 'Donation banners with your till, paybill or phone number, shown to fans during live matches', 'Pay and get paid by M-Pesa'],
+  },
+];
+
+const sponsorSees = [
+  'How many people watched each match',
+  'Which platforms they watched on',
+  'When in the match the audience is biggest',
+  'How consistently you play and stream',
+  'How often a sponsor’s ad ran and how often it was watched to the end',
+];
+
+/* ── Small pieces ──────────────────────────────────────────────────────── */
 
 function IconBox({ icon: I, tone = 'green' }: { icon: LucideIcon; tone?: Tone }) {
   return (
     <div className="grid place-items-center rounded-lg shrink-0 w-10 h-10"
       style={{ color: toneColor[tone], border: `1px solid ${toneBorder[tone]}`, background: toneBg[tone] }}>
-      <I size={20} strokeWidth={1.8} />
+      <I size={20} strokeWidth={1.8} aria-hidden="true" />
     </div>
   );
 }
 
+function SectionHead({ eyebrow, title, intro, id }: { eyebrow: string; title: string; intro?: string; id: string }) {
+  return (
+    <div className="mb-7 max-w-[760px]">
+      <div className="text-[11px] font-medium tracking-[.05em] uppercase mb-2 text-[color:var(--muted)]">{eyebrow}</div>
+      <h2 id={id} className="scroll-mt-24 text-balance font-semibold leading-[1.08] tracking-[-0.03em] text-[color:var(--text)] text-[clamp(24px,3.4vw,38px)] m-0">{title}</h2>
+      {intro && <p className="mt-3 mb-0 text-[15px] leading-relaxed text-[color:var(--muted)]">{intro}</p>}
+    </div>
+  );
+}
+
+const section = 'mx-auto w-full max-w-[1280px] px-4 py-10 sm:px-6 sm:py-14 lg:px-12';
+const card = 'rounded-xl border border-[color:var(--border)] bg-[color:var(--card-bg)] shadow-[var(--shadow-card)]';
+
+function Reveal({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return (
+    <motion.div className={className} initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-60px' }} transition={{ duration: .45 }}>
+      {children}
+    </motion.div>
+  );
+}
+
+/** Three phones around a pitch: the "3-camera rig" in one picture. */
+function RigDiagram() {
+  return (
+    <svg viewBox="0 0 460 330" className="w-full h-auto" role="img"
+      aria-label="Diagram of a football pitch with three phones: one on the touchline, one behind a goal and one at a corner, each covering part of the pitch.">
+      {/* coverage */}
+      <polygon points="236,272 124,52 348,52" fill="var(--green)" opacity=".13" />
+      <polygon points="34,150 222,84 222,216" fill="var(--blue)" opacity=".15" />
+      <polygon points="420,34 84,250 336,250" fill="var(--gold)" opacity=".13" />
+      {/* pitch */}
+      <rect x="64" y="50" width="346" height="200" rx="10" fill="rgba(10,143,82,.10)" stroke="var(--green)" strokeOpacity=".55" strokeWidth="2" />
+      <line x1="237" y1="50" x2="237" y2="250" stroke="var(--green)" strokeOpacity=".45" strokeWidth="1.5" />
+      <circle cx="237" cy="150" r="28" fill="none" stroke="var(--green)" strokeOpacity=".45" strokeWidth="1.5" />
+      <rect x="64" y="100" width="48" height="100" fill="none" stroke="var(--green)" strokeOpacity=".45" strokeWidth="1.5" />
+      <rect x="362" y="100" width="48" height="100" fill="none" stroke="var(--green)" strokeOpacity=".45" strokeWidth="1.5" />
+      {/* phones */}
+      {[
+        { x: 226, y: 268, c: 'var(--green)' },
+        { x: 10,  y: 133, c: 'var(--blue)'  },
+        { x: 409, y: 14,  c: 'var(--gold)'  },
+      ].map(p => (
+        <g key={p.c}>
+          <rect x={p.x} y={p.y} width="22" height="36" rx="5" fill="var(--card-bg)" stroke={p.c} strokeWidth="2.5" />
+          <circle cx={p.x + 11} cy={p.y + 8} r="3" fill={p.c} />
+        </g>
+      ))}
+      <g fontSize="12" fill="var(--muted)" fontFamily="inherit">
+        <text x="237" y="323" textAnchor="middle">Camera 1 · Main</text>
+        <text x="2" y="186" textAnchor="start" dy="16">Camera 2</text>
+        <text x="2" y="186" textAnchor="start" dy="30">Goal end</text>
+        <text x="398" y="22" textAnchor="end">Camera 3</text>
+        <text x="398" y="37" textAnchor="end">Wide angle</text>
+      </g>
+    </svg>
+  );
+}
+
+/** Decorative bars for the illustrative examples. */
+function MiniBars({ values, labels, color = 'var(--green)' }: { values: number[]; labels: string[]; color?: string }) {
+  const max = Math.max(...values);
+  return (
+    <div className="flex items-end gap-1.5 h-24" aria-hidden="true">
+      {values.map((v, i) => (
+        <div key={labels[i]} className="flex-1 flex flex-col items-center justify-end gap-1 h-full">
+          <div className="w-full rounded-t" style={{ height: `${Math.max(6, (v / max) * 100)}%`, background: color, opacity: .85 }} />
+          <span className="text-[9px] text-[color:var(--muted)] whitespace-nowrap">{labels[i]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── Page ──────────────────────────────────────────────────────────────── */
+
 export default function WelcomePage() {
   const [ready, setReady] = useState(false);
   const [isAnyDownloading, setDownloading] = useState(false);
-  const [downloadingArch, setArch] = useState<'arm64' | 'arm32' | null>(null);
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [authLabel, setAuthLabel] = useState('Sign in');
   const [authHref, setAuthHref] = useState('/login');
-  
-  const [activeStreams, setActiveStreams] = useState(42);
+  const [activeSection, setActiveSection] = useState('');
 
   useEffect(() => { const t = setTimeout(() => setReady(true), 80); return () => clearTimeout(t); }, []);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveStreams(prev => {
-        const change = Math.floor(Math.random() * 5) - 2;
-        return Math.max(35, prev + change);
-      });
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
     const user = UserPrefs.get();
-    if (user) {
-      setAuthLabel('Dashboard');
-      setAuthHref(roleDashboard());
-    } else {
-      setAuthLabel('Sign in');
-      setAuthHref('/login');
-    }
+    if (user) { setAuthLabel('Dashboard'); setAuthHref(roleDashboard()); }
+    else { setAuthLabel('Sign in'); setAuthHref('/login'); }
   }, []);
 
+  // Highlight the nav link of the section currently in view.
   useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [open]);
+    const ids = ['problem-section', 'how', 'tools-section', 'evidence-section'];
+    const els = ids.map(id => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+    if (!els.length) return;
+    const visible = new Map<string, number>();
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => e.isIntersecting ? visible.set(e.target.id, e.intersectionRatio) : visible.delete(e.target.id));
+      const best = [...visible.entries()].sort((a, b) => b[1] - a[1])[0];
+      setActiveSection(best ? best[0] : '');
+    }, { rootMargin: '-80px 0px -45% 0px', threshold: [0, .1, .25, .5, .75, 1] });
+    els.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, [ready]);
 
-  const onDownload = async (arch: 'arm64' | 'arm32') => {
+  // One universal APK serves both 32-bit and 64-bit phones, so there is nothing to choose.
+  const onDownload = async () => {
     setDownloading(true);
-    setArch(arch);
     try {
-      const fileName = arch === 'arm64' ? 'Switch6-arm64.apk' : 'Switch6-arm32.apk';
+      const fileName = 'Switch6.apk';
       const res = await fetch(`${BASE_URL}/download/${fileName}`);
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setOpen(false);
     } catch (error) {
       console.error('Download failed:', error);
     } finally {
-      setArch(null);
       setDownloading(false);
     }
   };
 
+  const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-lg no-underline text-[14px] font-medium text-white h-11 px-5 bg-[color:var(--green)] hover:opacity-90 transition-opacity';
+  const secondaryBtn = 'inline-flex items-center justify-center gap-2 rounded-lg no-underline text-[14px] font-normal h-11 px-5 bg-[color:var(--surface2)] text-[color:var(--text)] border border-[color:var(--border)] hover:border-[color:var(--green)]/40 transition-colors';
+
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative w-full min-h-screen bg-[color:var(--bg)] text-[color:var(--text)]">
       <div className="fixed inset-0 pointer-events-none z-0 bg-[color:var(--app-bg)]" />
 
@@ -153,15 +281,24 @@ export default function WelcomePage() {
           </div>
           <div>
             <strong className="block text-[16px] font-semibold tracking-tight text-[color:var(--text)] sm:text-[18px]">Switch6</strong>
-            <span className="hidden text-[11px] font-normal text-[color:var(--muted)] sm:block">Broadcast Studio</span>
+            <span className="hidden text-[11px] font-normal text-[color:var(--muted)] sm:block">Football for grassroots clubs</span>
           </div>
         </Link>
+        <nav aria-label="Page sections" className="hidden lg:flex items-center gap-6 text-[13px]">
+          {[['#problem-section', 'The problem', 'problem-section'], ['#how', 'How it works', 'how'], ['#tools-section', 'Tools', 'tools-section'], ['#evidence-section', 'For sponsors', 'evidence-section']].map(([href, label, id]) => {
+            const active = activeSection === id;
+            return (
+              <a key={href} href={href} aria-current={active ? 'true' : undefined}
+                className={`no-underline transition-colors border-b-2 py-1 ${active ? 'text-[color:var(--text)] font-medium border-[color:var(--green)]' : 'text-[color:var(--muted)] border-transparent hover:text-[color:var(--text)]'}`}>{label}</a>
+            );
+          })}
+        </nav>
         <div className="flex items-center gap-2">
           <Link href={authHref}
             className="inline-flex items-center justify-center rounded-lg no-underline text-[13px] font-medium h-8 px-3 bg-[color:var(--surface2)] text-[color:var(--text)] border border-[color:var(--border)] hover:border-[color:var(--green)]/40 transition-colors sm:h-[38px] sm:px-3.5">
             {authLabel}
           </Link>
-          <Link href="/register"
+          <Link href={CLUB_SIGNUP}
             className="inline-flex items-center justify-center rounded-lg no-underline text-[13px] font-medium text-white h-8 px-3 bg-[color:var(--green)] hover:opacity-90 transition-opacity sm:h-[38px] sm:px-3.5">
             Get started
           </Link>
@@ -171,167 +308,219 @@ export default function WelcomePage() {
       <main className="relative z-10">
 
         {/* ── Hero ── */}
-        <section className="mx-auto w-full max-w-[1280px] px-4 py-10 sm:px-6 sm:py-14 lg:px-12 lg:py-[clamp(28px,4vw,52px)]">
-          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(300px,.9fr)] lg:items-center lg:gap-[clamp(24px,4vw,56px)]">
-
-            {/* Left: copy */}
+        <section className={section} aria-labelledby="hero-title">
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,.85fr)] lg:items-center lg:gap-[clamp(24px,4vw,56px)]">
             <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: ready ? 1 : 0, y: ready ? 0 : 24 }} transition={{ duration: .5 }}>
-              
               <div className="inline-flex items-center gap-2 rounded-full mb-4 text-[11px] font-medium tracking-[.06em] uppercase px-2.5 py-1.5 border border-green-500/25 bg-green-500/[.07] text-[color:var(--green)]">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-                </span>
-                {activeStreams} active streams broadcasting right now
+                Football streaming for grassroots clubs
               </div>
 
-              <h1 className="font-semibold leading-[.93] tracking-[-0.04em] text-[color:var(--text)] text-[clamp(36px,8vw,80px)]">
-                Stream the match{' '}
+              <h1 id="hero-title" className="text-balance font-semibold leading-[1] tracking-[-0.04em] text-[color:var(--text)] text-[clamp(32px,5.2vw,60px)] m-0">
+                Your club has fans.{' '}
                 <em className="not-italic block" style={{ background: 'linear-gradient(90deg,var(--green),var(--blue))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>
-                  sell every ad slot
+                  Now you can prove it.
                 </em>
               </h1>
-              <p className="mt-4 font-normal leading-relaxed text-[color:var(--muted)] text-[clamp(14px,2vw,17px)] max-w-[640px]">
-                The ultimate broadcasting tool for match operators. Set up fixtures, manage lineups, and stream multi-angle video straight from your phone — while earning a share of the ad revenue.
+              <p className="mt-5 font-normal leading-relaxed text-[color:var(--muted)] text-[clamp(15px,2vw,18px)] max-w-[620px]">
+                Switch6 turns three phones into a live multi-camera broadcast with TV-style graphics. Fans can watch you at home, away and from far away,
+                and after every match you have the numbers sponsors want to see.
               </p>
-              <div className="flex items-center gap-3 mt-6 flex-wrap">
-                <Link href="/register"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg no-underline text-[14px] font-medium text-white h-11 px-5 bg-[color:var(--green)] hover:opacity-90 transition-opacity">
-                  <Play size={16} fill="currentColor" /> Start broadcasting
-                </Link>
-                <Link href="/login"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg no-underline text-[14px] font-normal h-11 px-5 bg-[color:var(--surface2)] text-[color:var(--text)] border border-[color:var(--border)] hover:border-[color:var(--green)]/40 transition-colors">
-                  <ShieldCheck size={16} /> Enter studio
-                </Link>
+              <div className="flex items-center gap-3 mt-7 flex-wrap">
+                <Link href={CLUB_SIGNUP} className={primaryBtn}><Play size={16} fill="currentColor" aria-hidden="true" /> Start streaming your club</Link>
+                <a href="#how" className={secondaryBtn}>See how it works</a>
               </div>
-
-              <div className="grid grid-cols-3 gap-2.5 mt-7 max-w-[480px]">
-                {stats.map(({ value, label, icon: I }) => (
-                  <div key={label} className="flex flex-col rounded-lg p-3 border border-[color:var(--border)] bg-[color:var(--card-bg)] sm:p-3.5">
-                    <I size={15} color="var(--green)" className="mb-1.5 sm:mb-2" />
-                    <strong className="text-[22px] font-semibold leading-none tracking-[-0.03em] text-[color:var(--text)] font-mono sm:text-[28px]">{value}</strong>
-                    <span className="text-[10px] font-normal mt-1 text-[color:var(--muted)] sm:text-xs sm:mt-1.5">{label}</span>
-                  </div>
+              <ul className="m-0 mt-6 p-0 list-none flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-[color:var(--text2)]">
+                {['No OBS', 'No graphics designer', 'No camera settings'].map(t => (
+                  <li key={t} className="flex items-center gap-1.5"><Check size={15} color="var(--green)" aria-hidden="true" /> {t}</li>
                 ))}
-              </div>
+              </ul>
             </motion.div>
 
-            {/* Right: control panel card */}
-            <motion.aside
+            <motion.aside aria-label="The match-day kit"
               initial={{ opacity: 0, scale: .98 }} animate={{ opacity: ready ? 1 : 0, scale: ready ? 1 : .98 }} transition={{ duration: .5, delay: .08 }}
               className="rounded-xl p-4 sm:p-5 border border-[color:var(--border)] bg-[color:var(--card-bg)] shadow-[var(--shadow-xl)]">
-              <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-[color:var(--border)] sm:pb-4 sm:mb-4">
-                <div>
-                  <div className="text-[11px] font-medium tracking-[.05em] uppercase text-[color:var(--muted)]">Choose your role</div>
-                  <h2 className="text-[18px] font-semibold leading-none mt-1 tracking-[-0.03em] text-[color:var(--text)] sm:text-[22px]">Get started</h2>
-                </div>
-                <div className="inline-flex items-center gap-1.5 rounded-full text-[11px] font-medium px-2.5 py-1.5 border border-green-500/22 bg-green-500/[.07] text-[color:var(--green)]">
-                  <Signal size={13} /> Ready
-                </div>
+              <div className="pb-3 mb-3 border-b border-[color:var(--border)]">
+                <div className="text-[11px] font-medium tracking-[.05em] uppercase text-[color:var(--muted)]">Your match-day kit</div>
+                <h2 className="text-[18px] font-semibold leading-tight mt-1 tracking-[-0.03em] text-[color:var(--text)] sm:text-[20px] m-0">Three phones. One broadcast.</h2>
               </div>
-
-              <div className="grid grid-cols-1 gap-2 mb-4 sm:grid-cols-2">
-                {actions.map(({ icon: I, title, label, href, tone }) => (
-                  <Link key={title} href={href} className="no-underline">
-                    <motion.div whileHover={{ scale: 1.015, y: -2 }} transition={{ duration: .18 }}
-                      className="flex items-center gap-3 rounded-lg p-3 cursor-pointer border border-[color:var(--border)] bg-[color:var(--surface2)]">
-                      <div className="grid place-items-center rounded-lg shrink-0 w-10 h-10"
-                        style={{ color: toneColor[tone], border: `1px solid ${toneBorder[tone]}`, background: toneBg[tone] }}>
-                        <I size={20} strokeWidth={1.8} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-[10px] font-medium tracking-[.05em] uppercase text-[color:var(--muted)]">{label}</span>
-                        <strong className="block text-[14px] font-semibold leading-tight truncate text-[color:var(--text)] tracking-[-0.02em]">{title}</strong>
-                      </div>
-                      <ChevronRight size={16} color="var(--faint)" className="shrink-0" />
-                    </motion.div>
-                  </Link>
-                ))}
-              </div>
-
-              <div className="rounded-lg p-3 sm:p-3.5 border border-[color:var(--border)] bg-[color:var(--surface2)]">
-                <div className="flex items-center gap-2 mb-3 text-[14px] font-semibold text-[color:var(--text)] tracking-[-0.02em] sm:text-[16px]">
-                  <Workflow size={15} color="var(--green)" /> How a campaign runs
-                </div>
-                <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                  {[
-                    { icon: Clapperboard, label: 'Create ad',   value: 'Image/video' },
-                    { icon: Gavel,        label: 'Pick a lane', value: 'Bid or general' },
-                    { icon: Wallet,       label: 'M-Pesa pay',  value: 'STK push' },
-                    { icon: RadioTower,   label: 'Goes live',   value: 'On match' },
-                  ].map(({ icon: I, label, value }) => (
-                    <div key={label} className="flex flex-col rounded-lg p-2 border border-[color:var(--border)] bg-[color:var(--card-bg)] sm:p-2.5">
-                      <I size={14} color="var(--green)" className="mb-1" />
-                      <span className="text-[9px] font-medium tracking-[.04em] uppercase text-[color:var(--muted)] sm:text-[10px]">{label}</span>
-                      <strong className="text-[10px] font-normal mt-0.5 text-[color:var(--text)] sm:text-xs">{value}</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <RigDiagram />
+              <ul className="m-0 mt-3 p-0 list-none flex flex-col gap-2 text-[13px] text-[color:var(--text2)]">
+                <li className="flex items-start gap-2"><Smartphone size={15} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> One phone is enough to start. Add two more for three angles.</li>
+                <li className="flex items-start gap-2"><Layers size={15} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> Switch6 mixes the feeds and adds the graphics for you.</li>
+              </ul>
             </motion.aside>
           </div>
         </section>
 
-        {/* ── Immersive Broadcasting Studio ── */}
-        <section className="mx-auto w-full max-w-[1280px] px-4 py-10 sm:px-6 sm:py-12 lg:px-12">
-          <div className="flex flex-col gap-2 mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-5 sm:mb-5">
-            <div>
-              <div className="text-[11px] font-medium tracking-[.05em] uppercase mb-2 text-[color:var(--muted)]">Next-Gen Broadcasting</div>
-              <h2 className="font-semibold leading-none tracking-[-0.03em] text-[color:var(--text)] text-[clamp(22px,3vw,34px)]">Immersive Multi-Angle Studio</h2>
-            </div>
-            <p className="text-sm font-normal leading-relaxed text-[color:var(--muted)] max-w-[520px]">
-              Transform multiple smartphones into a professional broadcast setup. Switch feeds in real-time and deliver a polished stream with baked-in, TV-grade overlays.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-4">
-            {broadcastFeatures.map(({ icon: I, title, desc, tone }) => (
-              <motion.article key={title} whileHover={{ scale: 1.015, y: -2 }} transition={{ duration: .18 }}
-                className="rounded-xl p-4 sm:p-5 flex flex-col border border-[color:var(--border)] bg-[color:var(--card-bg)] shadow-[var(--shadow-card)]">
-                <div className="flex items-start justify-between gap-2.5 mb-3 sm:mb-4">
-                  <IconBox icon={I} tone={tone} />
-                </div>
-                <h3 className="text-[16px] font-semibold leading-tight mb-2 text-[color:var(--text)] tracking-[-0.02em] sm:text-[18px]">{title}</h3>
-                <p className="text-[13px] font-normal leading-relaxed text-[color:var(--muted)]">{desc}</p>
-              </motion.article>
+        {/* ── The problem ── */}
+        <section id="problem-section" className={`${section} scroll-mt-20`} aria-labelledby="problem">
+          <Reveal>
+            <SectionHead id="problem" eyebrow="The problem" title="Grassroots clubs are only visible to the people standing on the touchline."
+              intro="Most clubs have real supporters. But nobody can see them, count them, or show them to the people who could fund the club." />
+          </Reveal>
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+            {problems.map(({ icon, tone, title, desc }) => (
+              <Reveal key={title}>
+                <article className={`${card} p-4 sm:p-5 h-full`}>
+                  <IconBox icon={icon} tone={tone} />
+                  <h3 className="text-[17px] font-semibold leading-tight mt-3 mb-2 text-[color:var(--text)] tracking-[-0.02em]">{title}</h3>
+                  <p className="text-[14px] leading-relaxed text-[color:var(--muted)] m-0">{desc}</p>
+                </article>
+              </Reveal>
             ))}
           </div>
+
+          <Reveal className="mt-6">
+            <div className={`${card} p-5 sm:p-7`}>
+              <h3 className="text-[18px] sm:text-[22px] font-semibold tracking-[-0.02em] text-[color:var(--text)] m-0">Why this decides whether you get sponsors</h3>
+              <p className="mt-2 mb-5 text-[14px] sm:text-[15px] leading-relaxed text-[color:var(--muted)] max-w-[800px]">
+                To attract a sponsor you need an active, attractive audience they want to be seen by, and proof that it exists. Companies look at the numbers, then decide
+                whether investing in your club is worth it. Being visible creates the audience. Counting it creates the proof.
+              </p>
+              <ol className="m-0 p-0 list-none grid gap-2 sm:grid-cols-4" aria-label="How clubs get sponsors">
+                {chain.map((c, i) => (
+                  <li key={c.step} className="relative rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] p-3.5">
+                    <span className="text-[11px] font-mono text-[color:var(--green)]">0{i + 1}</span>
+                    <strong className="block text-[14px] text-[color:var(--text)] mt-0.5">{c.step}</strong>
+                    <span className="block text-[12px] text-[color:var(--muted)] mt-0.5">{c.note}</span>
+                    {i < chain.length - 1 && <ChevronRight size={16} color="var(--faint)" className="hidden sm:block absolute -right-[13px] top-1/2 -translate-y-1/2 z-10" aria-hidden="true" />}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </Reveal>
         </section>
 
-        {/* ── Features ── */}
-        <section className="mx-auto w-full max-w-[1280px] px-4 py-10 sm:px-6 sm:py-12 lg:px-12">
-          <div className="flex flex-col gap-2 mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-5 sm:mb-5">
-            <div>
-              <div className="text-[11px] font-medium tracking-[.05em] uppercase mb-2 text-[color:var(--muted)]">What's actually in the box</div>
-              <h2 className="font-semibold leading-none tracking-[-0.03em] text-[color:var(--text)] text-[clamp(22px,3vw,34px)]">Built for match day and ad day</h2>
-            </div>
-            <p className="text-sm font-normal leading-relaxed text-[color:var(--muted)] max-w-[520px]">
-              Every card below maps to a real feature in the product — match operations for broadcasters, campaign tools for advertisers.
-            </p>
-          </div>
+        {/* ── The solution ── */}
+        <section id="how" className={`${section} scroll-mt-20`} aria-labelledby="solution">
+          <Reveal>
+            <SectionHead id="solution" eyebrow="The solution" title="A football studio that fits in your hand."
+              intro="Switch6 is a sports-focused broadcast and match-data tool. It starts with football and is built to adapt to each ball game. You set up the match, go live and keep the record, all from your phone." />
+          </Reveal>
+          <ol className="m-0 p-0 list-none grid gap-3 md:grid-cols-3 sm:gap-4">
+            {steps.map(({ icon, title, desc }, i) => (
+              <li key={title}>
+                <Reveal className="h-full">
+                  <div className={`${card} p-4 sm:p-5 h-full`}>
+                    <div className="flex items-center gap-3 mb-3">
+                      <IconBox icon={icon} tone="green" />
+                      <span className="text-[12px] font-mono text-[color:var(--muted)]">Step {i + 1}</span>
+                    </div>
+                    <h3 className="text-[17px] font-semibold leading-tight mb-2 text-[color:var(--text)] tracking-[-0.02em] m-0">{title}</h3>
+                    <p className="text-[14px] leading-relaxed text-[color:var(--muted)] m-0">{desc}</p>
+                  </div>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* ── Tools ── */}
+        <section id="tools-section" className={`${section} scroll-mt-20`} aria-labelledby="tools">
+          <Reveal>
+            <SectionHead id="tools" eyebrow="The tools" title="Everything a club needs to be seen, counted and backed."
+              intro="Each tool answers one of the problems above." />
+          </Reveal>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
-            {features.map(({ icon: I, title, desc, metric, tone }) => (
-              <motion.article key={title} whileHover={{ scale: 1.015, y: -2 }} transition={{ duration: .18 }}
-                className="rounded-xl p-4 sm:p-5 flex flex-col border border-[color:var(--border)] bg-[color:var(--card-bg)] shadow-[var(--shadow-card)]">
-                <div className="flex items-start justify-between gap-2.5 mb-3 sm:mb-4">
-                  <IconBox icon={I} tone={tone} />
-                  <span className="inline-flex items-center rounded-full text-[10px] font-medium px-2 py-1 leading-none"
-                    style={{ color: toneColor[tone], border: `1px solid ${toneBorder[tone]}`, background: toneBg[tone] }}>{metric}</span>
-                </div>
-                <h3 className="text-[16px] font-semibold leading-tight mb-2 text-[color:var(--text)] tracking-[-0.02em] sm:text-[18px]">{title}</h3>
-                <p className="text-[13px] font-normal leading-relaxed text-[color:var(--muted)]">{desc}</p>
-              </motion.article>
+            {pillars.map(({ icon, tone, title, lead, points }) => (
+              <Reveal key={title} className="h-full">
+                <article className={`${card} p-4 sm:p-5 h-full flex flex-col`}>
+                  <IconBox icon={icon} tone={tone} />
+                  <h3 className="text-[17px] font-semibold leading-tight mt-3 mb-1 text-[color:var(--text)] tracking-[-0.02em]">{title}</h3>
+                  <p className="text-[13px] text-[color:var(--text2)] mt-0 mb-3">{lead}</p>
+                  <ul className="m-0 p-0 list-none flex flex-col gap-2 text-[13px] leading-snug text-[color:var(--muted)]">
+                    {points.map(p => (
+                      <li key={p} className="flex items-start gap-2"><Check size={14} color={toneColor[tone]} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{p}</span></li>
+                    ))}
+                  </ul>
+                </article>
+              </Reveal>
             ))}
           </div>
         </section>
 
-        {/* ── Subscriptions ── */}
-        <section className="mx-auto w-full max-w-[1280px] px-4 pb-10 sm:px-6 sm:pb-12 lg:px-12">
-          <div className="rounded-xl p-4 sm:p-6 border border-[color:var(--border)] bg-[color:var(--card-bg)]">
+        {/* ── Evidence for sponsors ── */}
+        <section id="evidence-section" className={`${section} scroll-mt-20`} aria-labelledby="evidence">
+          <div className="grid gap-8 lg:grid-cols-2 lg:items-center lg:gap-12">
+            <Reveal>
+              <SectionHead id="evidence" eyebrow="Show sponsors, don’t tell them" title="Some clubs have a great home crowd and nothing to show for it."
+                intro="After every match Switch6 gives you the evidence in a report you can send to a sponsor, as a PDF or a spreadsheet." />
+              <h3 className="text-[14px] font-semibold text-[color:var(--text)] m-0 mb-3">What a sponsor can see</h3>
+              <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
+                {sponsorSees.map(s => (
+                  <li key={s} className="flex items-start gap-2.5 text-[14px] text-[color:var(--text2)]"><Check size={16} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> {s}</li>
+                ))}
+              </ul>
+              <div className="mt-6"><Link href={CLUB_SIGNUP} className={primaryBtn}>Start collecting your numbers</Link></div>
+            </Reveal>
+
+            <Reveal>
+              <figure className={`${card} p-4 sm:p-5 m-0`} aria-label="Example match audience report">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[color:var(--text)]"><FileText size={16} color="var(--green)" aria-hidden="true" /> Match audience report</div>
+                  <span className="text-[10px] font-medium uppercase tracking-[.05em] rounded-full px-2 py-1 border border-[color:var(--border)] text-[color:var(--muted)]">Example</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 mb-4">
+                  {[['Biggest match audience', '1,240'], ['Average per match', '860'], ['Matches with an audience', '14'], ['Ad completion rate', '72%']].map(([k, v]) => (
+                    <div key={k} className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] p-3">
+                      <div className="text-[10px] uppercase tracking-[.05em] text-[color:var(--muted)]">{k}</div>
+                      <div className="text-[22px] font-semibold tracking-[-0.02em] text-[color:var(--text)] tabular-nums">{v}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="text-[11px] text-[color:var(--muted)] mb-1">Average live audience by match minute</div>
+                <MiniBars values={[40, 55, 70, 62, 80, 95, 88]} labels={['0–15', '16–30', '31–45', '46–60', '61–75', '76–90', '90+']} />
+                <figcaption className="mt-3 text-[11px] leading-snug text-[color:var(--muted)]">
+                  An illustration of the layout. Your real numbers come from your own matches.
+                </figcaption>
+              </figure>
+            </Reveal>
+          </div>
+        </section>
+
+        {/* ── Review & restrategize ── */}
+        <section id="review-section" className={section} aria-labelledby="review">
+          <div className="grid gap-8 lg:grid-cols-2 lg:items-center lg:gap-12">
+            <Reveal className="lg:order-2">
+              <SectionHead id="review" eyebrow="Get better every match" title="Review your performance, then plan the next match with evidence."
+                intro="Every event you record during a match is kept. Over a season that becomes a history you can learn from, not just a memory." />
+              <ul className="m-0 p-0 list-none flex flex-col gap-3">
+                {[
+                  { icon: History, t: 'A history of every match', d: 'Lineups, goals, cards and substitutions, all with the minute they happened.' },
+                  { icon: Target, t: 'Spot the pattern', d: 'If most goals against come late in the game, you know to work on fitness and substitutions.' },
+                  { icon: TrendingUp, t: 'Check you are improving', d: 'Compare this month with last month, or this league with another.' },
+                ].map(({ icon, t, d }) => (
+                  <li key={t} className="flex items-start gap-3">
+                    <IconBox icon={icon} tone="blue" />
+                    <div><strong className="block text-[14px] text-[color:var(--text)]">{t}</strong><span className="text-[13px] leading-snug text-[color:var(--muted)]">{d}</span></div>
+                  </li>
+                ))}
+              </ul>
+            </Reveal>
+
+            <Reveal className="lg:order-1">
+              <figure className={`${card} p-4 sm:p-5 m-0`} aria-label="Example chart of goals by match minute">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="text-[14px] font-semibold text-[color:var(--text)]">When do goals happen?</div>
+                  <span className="text-[10px] font-medium uppercase tracking-[.05em] rounded-full px-2 py-1 border border-[color:var(--border)] text-[color:var(--muted)]">Example</span>
+                </div>
+                <MiniBars color="var(--blue)" values={[3, 4, 6, 5, 7, 14, 9]} labels={['0–15', '16–30', '31–45', '46–60', '61–75', '76–90', '90+']} />
+                <figcaption className="mt-3 text-[12px] leading-snug text-[color:var(--muted)]">
+                  In this example the late spike tells the coach where to focus. Switch6 shows the same view for your own club.
+                </figcaption>
+              </figure>
+            </Reveal>
+          </div>
+        </section>
+
+        {/* ── Plans ── */}
+        <section className="mx-auto w-full max-w-[1280px] px-4 pb-10 sm:px-6 sm:pb-12 lg:px-12" aria-labelledby="plans">
+          <div className={`${card} p-4 sm:p-6`}>
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:gap-6">
-              <BarChart3 size={26} color="var(--green)" className="shrink-0" />
+              <MonitorPlay size={26} color="var(--green)" className="shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0">
                 <div className="text-[11px] font-medium tracking-[.05em] uppercase mb-1 text-[color:var(--muted)]">Plans</div>
-                <h2 className="font-semibold leading-none tracking-[-0.03em] text-[color:var(--text)] text-[clamp(18px,2.5vw,28px)]">Pick a stream quality, pay by M-Pesa</h2>
+                <h2 id="plans" className="text-balance font-semibold leading-tight tracking-[-0.03em] text-[color:var(--text)] text-[clamp(18px,2.5vw,26px)] m-0">Choose a stream quality that suits your data, pay by M-Pesa</h2>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5 md:w-auto md:shrink-0">
                 {[
@@ -351,88 +540,74 @@ export default function WelcomePage() {
         </section>
 
         {/* ── CTA + Download ── */}
-        <section className="mx-auto w-full max-w-[1280px] px-4 pb-16 sm:px-6 sm:pb-20 lg:px-12">
+        <section className="mx-auto w-full max-w-[1280px] px-4 pb-10 sm:px-6 sm:pb-12 lg:px-12" aria-labelledby="cta">
           <div className="rounded-xl border border-green-500/18 bg-[color:var(--card-bg)] overflow-hidden">
             <div className="flex flex-col md:flex-row">
 
-              {/* Left: CTA */}
               <div className="flex-1 p-6 sm:p-8 lg:p-[clamp(24px,5vw,44px)] text-center">
-                <RadioTower size={30} color="var(--green)" className="mx-auto mb-3 sm:mb-4 sm:w-[34px] sm:h-[34px]" />
-                <h2 className="font-semibold leading-none mb-3 tracking-[-0.03em] text-[color:var(--text)] text-[clamp(20px,3vw,34px)]">Ready to open the control room?</h2>
-                <p className="text-sm font-normal leading-relaxed mx-auto mb-6 text-[color:var(--muted)] max-w-[540px]">
-                  Set up match operations, share lineups, run ad campaigns, and broadcast live — all in one place.
+                <RadioTower size={30} color="var(--green)" className="mx-auto mb-3 sm:mb-4 sm:w-[34px] sm:h-[34px]" aria-hidden="true" />
+                <h2 id="cta" className="font-semibold leading-tight mb-3 tracking-[-0.03em] text-[color:var(--text)] text-[clamp(20px,3vw,32px)] m-0">Put your club on the map</h2>
+                <p className="text-sm font-normal leading-relaxed mx-auto mb-6 mt-3 text-[color:var(--muted)] max-w-[540px]">
+                  Create your club account, set up your next match, and go live. Your first broadcast is the start of the record you can show sponsors.
                 </p>
                 <div className="flex items-center justify-center gap-3 flex-wrap">
-                  <Link href="/register"
-                    className="inline-flex items-center justify-center rounded-lg no-underline text-[14px] font-medium text-white h-11 px-5 bg-[color:var(--green)] hover:opacity-90 transition-opacity">
-                    Create broadcaster account
-                  </Link>
-                  <Link href="/terms"
-                    className="inline-flex items-center justify-center rounded-lg no-underline text-[14px] font-normal h-11 px-5 bg-[color:var(--surface2)] text-[color:var(--text)] border border-[color:var(--border)] hover:border-[color:var(--green)]/40 transition-colors">
-                    View terms
-                  </Link>
+                  <Link href={CLUB_SIGNUP} className={primaryBtn}>Create your club account</Link>
+                  <Link href="/terms" className={secondaryBtn}>View terms</Link>
                 </div>
               </div>
 
-              {/* Divider */}
               <div className="border-t md:border-t-0 md:border-l border-[color:var(--border)]" />
 
-              {/* Right: Download */}
               <div className="flex-1 p-6 sm:p-8 lg:p-[clamp(24px,5vw,44px)] text-center">
-                <Download size={30} color="var(--green)" className="mx-auto mb-3 sm:mb-4 sm:w-[34px] sm:h-[34px]" />
-                <h2 className="font-semibold leading-none mb-3 tracking-[-0.03em] text-[color:var(--text)] text-[clamp(20px,3vw,34px)]">Broadcasting from your phone?</h2>
-                <p className="text-sm font-normal leading-relaxed mx-auto mb-6 text-[color:var(--muted)] max-w-[540px]">
+                <Download size={30} color="var(--green)" className="mx-auto mb-3 sm:mb-4 sm:w-[34px] sm:h-[34px]" aria-hidden="true" />
+                <h2 className="font-semibold leading-tight mb-3 tracking-[-0.03em] text-[color:var(--text)] text-[clamp(20px,3vw,32px)] m-0">Broadcasting from your phone?</h2>
+                <p className="text-sm font-normal leading-relaxed mx-auto mb-6 mt-3 text-[color:var(--muted)] max-w-[540px]">
                   The Switch6 app is a dedicated broadcasting tool for streaming matches from a smartphone. For the best picture, we recommend at least
                   4GB RAM, a Snapdragon or MediaTek chipset, and a rear camera capable of 720p@30fps or better.
                 </p>
-                <div className="relative mb-1 max-w-[260px] mx-auto" ref={menuRef}>
+                <div className="mb-1 max-w-[260px] mx-auto">
                   <button
-                    onClick={() => setOpen(o => !o)}
-                    className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] hover:opacity-90"
+                    onClick={onDownload}
+                    disabled={isAnyDownloading}
+                    className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] disabled:opacity-70 disabled:cursor-not-allowed hover:opacity-90"
                   >
                     {isAnyDownloading ? <span className="spinner" /> : <Icon name="download" size={15} />}
                     {isAnyDownloading ? 'Downloading…' : 'Download broadcaster app'}
                   </button>
-
-                  {open && (
-                    <div className="absolute bottom-full mb-2 left-0 right-0 max-h-[220px] flex flex-col overflow-hidden rounded-xl bg-[color:var(--surface)] border border-[color:var(--border)] shadow-[var(--shadow-xl)] z-[999] animate-[notif-drop-in_.22s_cubic-bezier(0.32,0,0.12,1)_both]">
-                      <div className="flex items-center justify-between shrink-0 px-4 py-3 border-b border-[color:var(--border)]">
-                        <span className="text-sm font-medium text-[color:var(--text)]">Downloads</span>
-                        <button
-                          onClick={() => setOpen(false)}
-                          className="flex items-center gap-1 border-none bg-transparent cursor-pointer rounded px-2 py-1 text-[11px] font-medium text-[color:var(--muted)] hover:text-[color:var(--text)] transition-colors"
-                        >
-                          <Icon name="close" size={12} /> Close
-                        </button>
-                      </div>
-
-                      <div className="overflow-y-auto flex-1 p-2 flex flex-col gap-2">
-                        <button
-                          onClick={() => onDownload('arm64')}
-                          disabled={isAnyDownloading}
-                          className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] disabled:opacity-70 disabled:cursor-not-allowed hover:opacity-90"
-                        >
-                          {downloadingArch === 'arm64' ? <span className="spinner" /> : <Icon name="phone" size={15} />}
-                          Download ARM64 (most phones, 2018+)
-                        </button>
-
-                        <button
-                          onClick={() => onDownload('arm32')}
-                          disabled={isAnyDownloading}
-                          className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] disabled:opacity-70 disabled:cursor-not-allowed hover:opacity-90"
-                        >
-                          {downloadingArch === 'arm32' ? <span className="spinner" /> : <Icon name="phone" size={15} />}
-                          Download ARM32 (older phones)
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <p className="text-[11px] text-[color:var(--muted)] mt-2 mb-0">Android · works on all phones</p>
                 </div>
               </div>
             </div>
           </div>
         </section>
+
+        {/* ── Brands: a later market ── */}
+        <section className="mx-auto w-full max-w-[1280px] px-4 pb-14 sm:px-6 lg:px-12" aria-labelledby="brands">
+          <div className="rounded-xl border border-dashed border-[color:var(--border)] p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+            <Megaphone size={22} color="var(--gold)" className="shrink-0" aria-hidden="true" />
+            <div className="flex-1 min-w-0">
+              <h2 id="brands" className="text-[15px] font-semibold text-[color:var(--text)] m-0">Are you a brand or advertiser?</h2>
+              <p className="text-[13px] leading-snug text-[color:var(--muted)] mt-1 mb-0">
+                Sponsorship slots open up as more clubs come online and build their audiences. Register your interest now and you can start once there is an audience worth reaching.
+              </p>
+            </div>
+            <Link href="/register?role=advertiser" className="inline-flex items-center justify-center rounded-lg no-underline text-[13px] font-medium h-9 px-3.5 bg-[color:var(--surface2)] text-[color:var(--text)] border border-[color:var(--border)] hover:border-[color:var(--gold)]/50 transition-colors shrink-0">
+              Register interest
+            </Link>
+          </div>
+        </section>
       </main>
+
+      <footer className="relative z-10 border-t border-[color:var(--border)] px-4 py-6 sm:px-6 lg:px-12">
+        <div className="mx-auto max-w-[1280px] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[color:var(--muted)]">
+          <span>Switch6 · Football streaming and match data for grassroots clubs</span>
+          <span className="flex gap-4">
+            <Link href="/terms" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Terms</Link>
+            <Link href="/privacy" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Privacy</Link>
+          </span>
+        </div>
+      </footer>
     </div>
+    </MotionConfig>
   );
 }

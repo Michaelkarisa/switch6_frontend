@@ -185,7 +185,7 @@ function LoadingSkeleton() {
 
 // ─── Page ─────────────────────────────────────────────────────
 export default function MatchAnalyticsPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   const params   = useParams();
   const router   = useRouter();
@@ -264,14 +264,10 @@ export default function MatchAnalyticsPage() {
         {/* Header */}
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => router.back()} aria-label="Back"
-              className="w-8 h-8 grid place-items-center rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--muted)] cursor-pointer hover:text-[color:var(--text)] transition-colors">
-              <ArrowLeft size={14} />
-            </button>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-[20px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">
-                  {ov ? `${ov.home_club} vs ${ov.away_club}` : 'Match Analytics'}
+                  {ov ? `${ov.home_club || '—'} vs ${ov.away_club || '—'}` : 'Match Analytics'}
                 </h1>
                 {isLive && (
                   <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-[10px] font-bold uppercase text-red-400">
@@ -300,7 +296,7 @@ export default function MatchAnalyticsPage() {
         {/* Score banner */}
         {ov && (
           <div className="broadcast-card rounded-xl px-5 py-4 flex items-center justify-between gap-4">
-            <div className="text-[15px] font-semibold text-[color:var(--text)] truncate">{ov.home_club}</div>
+            <div className="text-[15px] font-semibold text-[color:var(--text)] truncate">{ov.home_club || '—'}</div>
             <div className="flex flex-col items-center gap-1 shrink-0">
               <div className="flex items-center gap-3">
                 <span className="text-[32px] font-bold text-[color:var(--text)] leading-none">{ov.home_score}</span>
@@ -314,7 +310,7 @@ export default function MatchAnalyticsPage() {
                 {ov.status}
               </span>
             </div>
-            <div className="text-[15px] font-semibold text-[color:var(--text)] truncate text-right">{ov.away_club}</div>
+            <div className="text-[15px] font-semibold text-[color:var(--text)] truncate text-right">{ov.away_club || '—'}</div>
           </div>
         )}
 
@@ -429,7 +425,7 @@ export default function MatchAnalyticsPage() {
                     <XAxis dataKey="segment" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} />
                     <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} width={32} />
                     <Tooltip content={<ChartTooltip />} />
-                    <Bar dataKey="viewers" name="Viewers" radius={[3,3,0,0]}>
+                    <Bar dataKey="views" name="Views" radius={[3,3,0,0]}>
                       {data.engagement.map((d, i) => {
                         const max = Math.max(...data.engagement.map(x => x.views), 1);
                         const alpha = 0.4 + (d.views / max) * 0.6;
@@ -534,13 +530,6 @@ export default function MatchAnalyticsPage() {
               </div>
             </div>
 
-            {/* ── Back link ─────────────────────────────────────────── */}
-            <div className="pt-2">
-              <Link href="/matches"
-                className="inline-flex items-center gap-2 text-[13px] text-[color:var(--muted)] hover:text-[color:var(--text)] transition-colors no-underline">
-                <ArrowLeft size={13} /> Back to matches
-              </Link>
-            </div>
           </>
         )}
       </div>

@@ -1,40 +1,57 @@
 'use client';
 
+import { usePaged } from '@/lib/use-paged';
+import { PagedFooter } from '@/components/pagination';
+
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PageShell, EmptyState, Icon, Btn, MatchesListSkeleton } from '@/components/ui';
-import { UserPrefs, ROLES, type Club, type League } from '@/lib/api';
+import { UserPrefs, ROLES, addClub, addLeague, type Club, type League } from '@/lib/api';
 import {
   mgmt, setUi, bindOwner, loadLists, editClub, editLeague, removeClub, removeLeague, transferClub, transferLeague,
   type Result,
 } from '@/lib/management-store';
 import { useRoleGuard } from '@/lib/auth';
 import { clearDraft, draftKeys } from '@/lib/drafts';
+import { CLUB_FIELDS, clubInitial, COLOR_KEYS, hexToColor } from '@/components/club-fields';
 import { EditModal, DeleteModal, TransferModal, type EditField } from '@/components/club-modals';
 import { RowMenu } from '@/components/row-menu';
 
 type Tab = 'clubs' | 'leagues';
 type Action =
+  | { kind: 'create'; type: 'club' | 'league'; error?: string }
   | { kind: 'edit' | 'delete' | 'transfer'; type: 'club'; item: Club; error?: string }
   | { kind: 'edit' | 'delete' | 'transfer'; type: 'league'; item: League; error?: string }
   | null;
 
 const isYear = (v: string) => (/^\d{4}$/.test(v) ? undefined : 'Enter a 4-digit year, for example 1968.');
 
-const CLUB_FIELDS: EditField[] = [
-  { key: 'name', label: 'Club name', required: true },
-  { key: 'display_name', label: 'Short name', hint: 'up to 10 characters', required: true, maxLength: 10 },
-  { key: 'city', label: 'City' },
-  { key: 'stadium', label: 'Stadium' },
-  { key: 'founded_year', label: 'Founded', inputMode: 'numeric', maxLength: 4, placeholder: 'YYYY', validate: isYear },
-  { key: 'logo_url', label: 'Logo URL' },
-];
+const isSeason = (v: string) => {
+  if (!/^\d{4}(\/\d{4})?$/.test(v)) return 'Use a year like 2026, or two years like 2026/2027.';
+  if (v.includes('/')) { const [x, y] = v.split('/').map(Number); if (y !== x + 1) return 'A two-year season runs into the next year, e.g. 2026/2027.'; }
+  return undefined;
+};
+
+// The league's full name is the name plus the season, e.g. "Football Kenya Federation Shield Cup 2026/2027".
 const LEAGUE_FIELDS: EditField[] = [
-  { key: 'name', label: 'League name', required: true },
-  { key: 'short_name', label: 'Short name' },
-  { key: 'type', label: 'Type', placeholder: 'League or Cup', required: true },
+  { key: 'leaguename', label: 'League name', required: true, hint: 'without the season, e.g. Football Kenya Federation Shield Cup', maxLength: 100 },
+  { key: 'season', label: 'Season', required: true, placeholder: '2026 or 2026/2027', maxLength: 9, validate: isSeason, hint: 'added to the name and short name' },
+  { key: 'short_name', label: 'Short name', hint: 'optional, e.g. FKF Shield Cup', maxLength: 30 },
+  { key: 'type', label: 'Type', type: 'select', required: true, options: [{ value: 'League', label: 'League' }, { value: 'Cup', label: 'Cup' }, { value: 'Friendly', label: 'Friendly' }] },
+  { key: 'region', label: 'Region', required: true, placeholder: 'e.g. National, Nairobi, Coast', maxLength: 100 },
+  { key: 'country', label: 'Country', placeholder: 'Kenya', maxLength: 100 },
+  { key: 'tier', label: 'Division / tier', inputMode: 'numeric', maxLength: 2, hint: '1 = top division' },
+  { key: 'teams_count', label: 'Number of teams', inputMode: 'numeric', maxLength: 3 },
+  { key: 'start_date', label: 'Starts', type: 'date' },
+  { key: 'end_date', label: 'Ends', type: 'date' },
+  { key: 'description', label: 'About', type: 'textarea', maxLength: 1000 },
+  { key: 'logo', label: 'League logo', type: 'image', current: 'logo_url' },
+  { key: 'animated_logo', label: 'Animated logo', type: 'image', current: 'animated_logo_url', hint: 'Optional · a GIF or WebP that plays on the broadcast' },
 ];
+
+/** What the league form shows for an existing league: the base names, not the stored full names. */
+const leagueInitial = (l: League) => ({ ...l, leaguename: l.base_name ?? l.name ?? '', short_name: l.base_short_name ?? '' });
 
 // jersey_color is an integer in the DB — turn it into a CSS hex when possible.
 const toHex = (n?: number | null) => (typeof n === 'number' ? `#${(n & 0xffffff).toString(16).padStart(6, '0')}` : undefined);
@@ -44,14 +61,15 @@ const clean = (values: Record<string, string>) =>
   Object.fromEntries(Object.entries(values).map(([k, v]) => {
     const t = v.trim();
     if (t === '') return [k, null];
-    return [k, k === 'founded_year' ? Number(t) : t];
+    if (COLOR_KEYS.includes(k)) return [k, hexToColor(t)];   // the picker gives "#rrggbb"; the API wants an integer
+    return [k, ['founded_year', 'tier', 'teams_count'].includes(k) ? Number(t) : t];
   }));
 
 const actionBtn =
   'w-9 h-9 grid place-items-center rounded-lg border-none cursor-pointer bg-transparent text-[color:var(--muted)] hover:bg-[color:var(--surface2)] hover:text-[color:var(--text)] transition-colors';
 
 export default function ClubManagement() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
 
   // Cached in the store: coming back shows data instantly (no refetch) and restores tab + search.
@@ -87,6 +105,9 @@ export default function ClubManagement() {
     () => leagueList.filter(l => !q || [l.name, l.short_name, l.type].some(v => v?.toLowerCase().includes(q))),
     [leagueList, q]);
 
+  const pagedClubs = usePaged(shownClubs, 'manage:clubs', 10, [q]);
+  const pagedLeagues = usePaged(shownLeagues, 'manage:leagues', 10, [q]);
+
   const close = () => setAction(null);
   // On success the draft is discarded; on failure the same modal reopens with the draft intact + the error.
   const settle = (key: string, reopen: NonNullable<Action>) => (r: Result) => {
@@ -106,14 +127,18 @@ export default function ClubManagement() {
       <div className="fluid-pad flex flex-col gap-4 pb-10">
         <div className="flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0">Clubs &amp; Leagues</h1>
             <p className="text-[13px] text-[color:var(--muted)] mt-0.5 mb-0" aria-live="polite">
               {ready
                 ? `${clubList.length} club${clubList.length !== 1 ? 's' : ''} · ${leagueList.length} league${leagueList.length !== 1 ? 's' : ''} you manage`
                 : error ? 'Could not load' : 'Loading…'}
             </p>
           </div>
-          <Btn variant="ghost" className="!h-11 sm:!h-9" loading={refreshing} icon={<Icon name="refresh" size={14} />} onClick={refresh}>Refresh</Btn>
+          <div className="flex items-center gap-2">
+            <Btn variant="ghost" className="!h-11 sm:!h-9" loading={refreshing} icon={<Icon name="refresh" size={14} />} onClick={refresh}>Refresh</Btn>
+            <Btn className="!h-11 sm:!h-9" icon={<Icon name="add-circle" size={14} />} onClick={() => setAction({ kind: 'create', type: tab === 'clubs' ? 'club' : 'league' })}>
+              {tab === 'clubs' ? 'Add club' : 'Add league'}
+            </Btn>
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -151,14 +176,14 @@ export default function ClubManagement() {
           ) : (
             <ul className="flex flex-col gap-2 m-0 p-0 list-none">
               {tab === 'clubs'
-                ? shownClubs.map(c => (
+                ? pagedClubs.rows.map(c => (
                   <Row key={c.id} badge={c.name} color={toHex(c.jersey_color)} title={c.name}
                     subtitle={[c.city, c.stadium].filter(Boolean).join(' · ') || 'No details yet'}
                     meta={c.players_count != null ? `${c.players_count} player${c.players_count !== 1 ? 's' : ''}` : undefined}
                     viewHref={`/clubs/${c.id}`} kind="club"
                     onEdit={() => open('edit', 'club', c)} onTransfer={() => open('transfer', 'club', c)} onDelete={() => open('delete', 'club', c)} />
                 ))
-                : shownLeagues.map(l => (
+                : pagedLeagues.rows.map(l => (
                   <Row key={l.id} badge={l.name} title={l.name ?? 'Untitled league'}
                     subtitle={[l.short_name, l.type].filter(Boolean).join(' · ') || 'League'}
                     meta={l.matches_count != null ? `${l.matches_count} match${l.matches_count !== 1 ? 'es' : ''}` : undefined}
@@ -167,22 +192,43 @@ export default function ClubManagement() {
                 ))}
             </ul>
           )}
+          <PagedFooter paged={tab === 'clubs' ? pagedClubs : pagedLeagues} noun={tab === 'clubs' ? 'clubs' : 'leagues'} />
         </div>
       </div>
+
+      {action?.kind === 'create' && (
+        <EditModal
+          title={action.type === 'club' ? 'Add a club' : 'Add a league'}
+          fields={action.type === 'club' ? CLUB_FIELDS : LEAGUE_FIELDS}
+          initial={{}}
+          submitLabel={action.type === 'club' ? 'Create club' : 'Create league'}
+          draftKey={`create:${action.type}`}
+          error={action.error}
+          onClose={close}
+          onSave={(values, files) => {
+            const a = action;
+            const body = clean(values);
+            const run = a.type === 'club'
+              ? addClub(body, files)
+              : addLeague(body, files);
+            run.then(() => { clearDraft(`create:${a.type}`); return loadLists(true); })
+               .catch((e: any) => setAction({ kind: 'create', type: a.type, error: e?.message || 'Could not create it. Please try again.' }));
+          }} />
+      )}
 
       {action?.kind === 'edit' && (
         <EditModal
           title={`Edit ${action.type}`}
           fields={action.type === 'club' ? CLUB_FIELDS : LEAGUE_FIELDS}
-          initial={action.item as any}
+          initial={action.type === 'league' ? leagueInitial(action.item) : clubInitial(action.item as any)}
           draftKey={draftKeys.edit(action.type, action.item.id)}
           error={action.error}
           onClose={close}
-          onSave={values => {
+          onSave={(values, files) => {
             const a = action;
             const run = a.type === 'club'
-              ? editClub(a.item.id, clean(values), { quiet: true })
-              : editLeague(a.item.id, clean(values), { quiet: true });
+              ? editClub(a.item.id, clean(values), { quiet: true, files })
+              : editLeague(a.item.id, clean(values), { quiet: true, files });
             run.then(settle(draftKeys.edit(a.type, a.item.id), a));
           }} />
       )}

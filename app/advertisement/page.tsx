@@ -2,16 +2,28 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { VettingNotice } from '@/components/vetting-notice';
 import { PageShell, Icon, Btn, LinkBtn, EmptyState } from '@/components/ui';
 import { Modal } from '@/components/club-modals';
 import { AdPayButton } from '@/components/ad-pay';
-import { ROLES, getAdvertisements, deleteAdvertisement, setAdStatus, type AdvertisementData } from '@/lib/api';
+import { ROLES, getAdvertisements, deleteAdvertisement, setAdStatus, isBroadcaster, type AdvertisementData } from '@/lib/api';
 import { useRoleGuard } from '@/lib/auth';
 import { useQuery, patchQuery, optimistic } from '@/lib/query';
+import { usePaged } from '@/lib/use-paged';
+import { PagedFooter } from '@/components/pagination';
 import { useViewState } from '@/lib/view-state';
 import { PERIOD_LABEL } from '@/lib/ad-wizard';
+import { bannerKindLabel, displayBannerNumber } from '@/lib/banner';
 
 type Filter = 'all' | 'active' | 'paused' | 'pending' | 'expired';
+
+/** The clickable body of an ad tile. Donation banners have no analytics page, so theirs is a plain block. */
+function TileBody({ banner, href, label, children }: { banner: boolean; href: string; label: string; children: React.ReactNode }) {
+  const cls = 'flex flex-1 min-w-0 items-center gap-3 sm:gap-4 no-underline rounded-lg';
+  return banner
+    ? <div className={cls}>{children}</div>
+    : <Link href={href} aria-label={label} className={cls}>{children}</Link>;
+}
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   active:         { label: 'Active',            cls: 'bg-green-500/12 text-[color:var(--text)] border-green-500/40' },
@@ -32,9 +44,10 @@ const iconBtn =
 
 /** "My ads": everything the user has created, with what they can do to each. */
 export default function MyAds() {
-  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
 
   const q = useQuery('ads:mine', getAdvertisements, { staleTime: 60_000 });
+  const canBanner = typeof window !== 'undefined' && isBroadcaster();
   const ads: AdvertisementData[] = q.data ?? [];
   const [filter, setFilter] = useViewState<Filter>('ads:filter', 'all');
   const [toDelete, setToDelete] = useState<AdvertisementData | null>(null);
@@ -53,6 +66,8 @@ export default function MyAds() {
 
   const shown = ads.filter(a =>
     filter === 'all' ? true : filter === 'pending' ? (a.status === 'pending' || a.status === 'payment_failed') : a.status === filter);
+
+  const paged = usePaged(shown, 'ads:mine', 10, [filter]);
 
   // Optimistic: the status flips at once; it flips back (with a message) if the server refuses.
   const toggle = async (ad: AdvertisementData) => {
@@ -82,15 +97,16 @@ export default function MyAds() {
   return (
     <PageShell title="My ads">
       <div className="fluid-pad flex flex-col gap-4 pb-10">
+        <VettingNotice />
         <div className="flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0">My ads</h1>
             <p className="text-[13px] text-[color:var(--muted)] mt-0.5 mb-0" aria-live="polite">
               {q.isLoading ? 'Loading…' : ads.length === 0 ? 'You haven’t created an ad yet' : `${ads.length} ad${ads.length !== 1 ? 's' : ''} · ${counts.active} active`}
             </p>
           </div>
           <div className="flex gap-2">
             <Btn variant="ghost" className="!h-11 sm:!h-9" loading={q.isFetching && !q.isLoading} icon={<Icon name="refresh" size={14} />} onClick={q.refetch}>Refresh</Btn>
+            {canBanner && <LinkBtn href="/advertisement/new/banner" variant="outline" className="!h-11 sm:!h-9" icon={<Icon name="add-circle" size={15} />}>Donation banner</LinkBtn>}
             {ads.length > 0 && <LinkBtn href="/advertisement/new" className="!h-11 sm:!h-9" icon={<Icon name="add-circle" size={15} />}>Create ad</LinkBtn>}
           </div>
         </div>
@@ -119,27 +135,36 @@ export default function MyAds() {
             <span className="w-14 h-14 rounded-full grid place-items-center bg-green-500/12 text-[color:var(--green)]"><Icon name="advertisement" size={26} /></span>
             <h2 className="text-[18px] font-semibold text-[color:var(--text)] m-0">Create your first ad</h2>
             <p className="text-[14px] text-[color:var(--muted)] m-0 max-w-sm">Upload an image or video, choose when it plays, and reach viewers during live matches.</p>
-            <LinkBtn href="/advertisement/new" size="lg" icon={<Icon name="add-circle" size={16} />}>Create ad</LinkBtn>
+            <div className="flex gap-2 flex-wrap justify-center">
+              <LinkBtn href="/advertisement/new" size="lg" icon={<Icon name="add-circle" size={16} />}>Create ad</LinkBtn>
+              {canBanner && <LinkBtn href="/advertisement/new/banner" variant="outline" size="lg">Donation banner</LinkBtn>}
+            </div>
           </div>
         ) : shown.length === 0 ? (
           <p className="text-[14px] text-[color:var(--muted)] py-8 text-center m-0">No ads in this view.</p>
         ) : (
           <ul className="flex flex-col gap-3 m-0 p-0 list-none">
-            {shown.map(ad => {
+            {paged.rows.map(ad => {
               const st = STATUS[ad.status] ?? STATUS.paused;
               const canToggle = ad.status === 'active' || ad.status === 'paused';
-              const detail = ad.campaign_type === 'bid'
-                ? 'Bid for slots'
+              const isBanner = ad.campaign_type === 'banner';
+              const detail = isBanner
+                ? `Donation banner · ${bannerKindLabel(ad.banner?.kind)} ${ad.banner ? displayBannerNumber(ad.banner.kind, ad.banner.number) : ''}`.trim()
+                : ad.campaign_type === 'bid'
+                ? 'Bid for matches'
+                : ad.campaign_type === 'league'
+                ? 'League sponsorship · runs through the whole season'
+                : ad.campaign_type === 'self'
+                ? 'My matches only'
                 : [ad.periods?.length ? ad.periods.map(p => PERIOD_LABEL[p]).join(', ') : null,
                    ad.match_count ? `${ad.matches_served_count ?? 0} of ${ad.match_count} matches` : null].filter(Boolean).join(' · ') || 'General campaign';
               return (
                 <li key={ad.id} className="broadcast-card rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                  <Link href={`/advertisement/${ad.id}`} aria-label={`Analytics for ${ad.title}`}
-                    className="flex flex-1 min-w-0 items-center gap-3 sm:gap-4 no-underline rounded-lg">
-                    <div className="w-16 h-12 sm:w-24 sm:h-16 shrink-0 rounded-lg overflow-hidden bg-[color:var(--surface3)] grid place-items-center">
+                  <TileBody banner={isBanner} href={ad.campaign_type === 'league' ? `/advertisement/league/${ad.id}` : `/advertisement/${ad.id}`} label={`Analytics for ${ad.title}`}>
+                    <div className={`${isBanner ? 'w-12 h-[62px]' : 'w-16 h-12 sm:w-24 sm:h-16'} shrink-0 rounded-lg overflow-hidden bg-[color:var(--surface3)] grid place-items-center`}>
                       {ad.file_url && ad.file_type === 'image'
                         // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={ad.file_url} alt="" className="w-full h-full object-cover" />
+                        ? <img src={ad.file_url} alt={isBanner ? `Banner: ${ad.title}` : ''} className={`w-full h-full ${isBanner ? 'object-contain' : 'object-cover'}`} />
                         : <span className="text-[color:var(--muted)]"><Icon name={ad.file_type === 'video' ? 'video' : 'advertisement'} size={20} /></span>}
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col gap-1">
@@ -149,16 +174,20 @@ export default function MyAds() {
                         <span className="text-[12px] text-[color:var(--muted)] truncate">{detail}</span>
                       </div>
                       <div className="text-[12px] text-[color:var(--muted)] tabular-nums">
-                        {(ad.impressions_count ?? 0).toLocaleString()} impressions{ad.price ? ` · KES ${Number(ad.price).toLocaleString()}` : ''}
+                        {isBanner
+                          ? 'Shown to your audience on your live matches'
+                          : `${(ad.impressions_count ?? 0).toLocaleString()} impressions${ad.price ? ` · KES ${Number(ad.price).toLocaleString()}` : ''}`}
                       </div>
                     </div>
-                  </Link>
+                  </TileBody>
 
                   <div className="flex items-center gap-2 sm:gap-0.5 shrink-0 border-t border-[color:var(--border)] pt-3 sm:border-0 sm:pt-0">
                     {(ad.status === 'pending' || ad.status === 'payment_failed') && (
                       <AdPayButton adId={ad.id} paymentId={ad.payment_id ?? ad.payment?.id ?? null} listedStatus={ad.payment?.status ?? null} />
                     )}
-                    <Link href={`/advertisement/${ad.id}`} className={iconBtn} title="Analytics" aria-label={`Analytics for ${ad.title}`}><Icon name="analytics" size={17} /><span className="sm:hidden">Analytics</span></Link>
+                    {!isBanner && (
+                      <Link href={ad.campaign_type === 'league' ? `/advertisement/league/${ad.id}` : `/advertisement/${ad.id}`} className={iconBtn} title="Analytics" aria-label={`Analytics for ${ad.title}`}><Icon name="analytics" size={17} /><span className="sm:hidden">Analytics</span></Link>
+                    )}
                     {canToggle && (
                       <button type="button" className={iconBtn} disabled={busyId === ad.id} onClick={() => toggle(ad)}
                         title={ad.status === 'active' ? 'Pause' : 'Resume'} aria-label={`${ad.status === 'active' ? 'Pause' : 'Resume'} ${ad.title}`}>
@@ -175,13 +204,14 @@ export default function MyAds() {
             })}
           </ul>
         )}
+        <div className="rounded-xl overflow-hidden"><PagedFooter paged={paged} noun="ads" /></div>
       </div>
 
       {toDelete && (
         <Modal title="Delete ad" onClose={() => setToDelete(null)}>
           <p className="text-[13px] text-[color:var(--text)] m-0">
             Delete <strong>{toDelete.title}</strong>? It stops playing straight away and this can’t be undone.
-            {(toDelete.status === 'active') && ' Payments already made are not refunded.'}
+            {(toDelete.status === 'active' && toDelete.campaign_type !== 'banner') && ' Payments already made are not refunded.'}
           </p>
           <div data-initial-focus className="flex justify-end gap-2 pt-1">
             <Btn variant="ghost" className="!h-11 sm:!h-9" onClick={() => setToDelete(null)}>Cancel</Btn>

@@ -13,7 +13,7 @@ import { useRouter } from 'next/navigation';
 
 /** One ad's analytics, with the same pause / delete actions as the list. */
 export default function AdDetail() {
-  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
 
@@ -62,7 +62,7 @@ export default function AdDetail() {
           </>
         ) : (
           <>
-            <PageHeader backHref="/advertisement" backLabel="My ads" title={ad.title}
+            <PageHeader backHref="/advertisement" backLabel="My ads"
               subtitle={ad.status === 'active' ? 'Active' : ad.status === 'paused' ? 'Paused' : ad.status === 'pending' ? 'Awaiting payment' : ad.status === 'expired' ? 'Expired' : 'Payment failed'}>
               {canToggle && (
                 <Btn variant="secondary" className="!h-11 sm:!h-9" loading={busy} icon={<Icon name={ad.status === 'active' ? 'pause' : 'play'} size={14} />} onClick={toggle}>

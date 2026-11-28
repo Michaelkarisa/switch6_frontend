@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon, Btn } from '@/components/ui';
+import { ImagePicker } from '@/components/image-picker';
 import type { BroadcasterOption } from '@/lib/api';
 import { searchBroadcastersCached } from '@/lib/queries';
 import { getDraft, setDraft } from '@/lib/drafts';
@@ -97,44 +98,84 @@ export interface EditField {
   key: string; label: string; placeholder?: string; required?: boolean;
   maxLength?: number; inputMode?: 'numeric' | 'text'; hint?: string;
   validate?: (value: string) => string | undefined;
+  /** text (default) · select (needs options) · date · textarea · image (a file upload; `key` is the upload field name). */
+  type?: 'text' | 'select' | 'date' | 'textarea' | 'image' | 'color';
+  options?: { value: string; label: string }[];
+  /** For type 'image': the saved URL column to preview, e.g. 'logo_url'. */
+  current?: string;
 }
 
-export function EditModal({ title, fields, initial, draftKey, error: initialError, onSave, onClose }: {
-  title: string; fields: EditField[]; initial: Record<string, any>;
+export function EditModal({ title, fields, initial, draftKey, error: initialError, submitLabel = 'Save changes', onSave, onClose }: {
+  submitLabel?: string; title: string; fields: EditField[]; initial: Record<string, any>;
   draftKey: string; error?: string;
-  onSave: (values: Record<string, string>) => void; onClose: () => void;
+  /** `files`: images picked in this form (key = upload field), or 'remove' to clear a saved one. */
+  onSave: (values: Record<string, string>, files: Record<string, File | 'remove'>) => void; onClose: () => void;
 }) {
-  const saved = () => Object.fromEntries(fields.map(f => [f.key, String(initial[f.key] ?? '')]));
+  const textFields = fields.filter(f => f.type !== 'image');
+  const imageFields = fields.filter(f => f.type === 'image');
+  const [files, setFiles] = useState<Record<string, File | 'remove'>>({});
+  const saved = () => Object.fromEntries(textFields.map(f => [f.key, String(initial[f.key] ?? '')]));
   // Reopening restores what was typed last time (until a save succeeds).
   const [values, setValues] = useState<Record<string, string>>(() => getDraft<Record<string, string>>(draftKey) ?? saved());
   const [error, setError] = useState(initialError ?? '');
-  const dirty = fields.some(f => values[f.key] !== String(initial[f.key] ?? ''));
+  const dirty = textFields.some(f => values[f.key] !== String(initial[f.key] ?? '')) || Object.keys(files).length > 0;
 
   const change = (key: string, v: string) =>
     setValues(prev => { const next = { ...prev, [key]: v }; setDraft(draftKey, next); return next; });
-  const reset = () => { const base = saved(); setValues(base); setDraft(draftKey, base); setError(''); };
+  const reset = () => { const base = saved(); setValues(base); setDraft(draftKey, base); setFiles({}); setError(''); };
 
   // Optimistic: validate locally, close immediately; the store applies it and rolls back if the server refuses.
   const submit = () => {
-    for (const f of fields) {
-      const v = values[f.key].trim();
+    for (const f of textFields) {
+      const v = (values[f.key] ?? '').trim();
       if (f.required && !v) { setError(`${f.label} is required.`); return; }
       const bad = v && f.validate?.(v);
       if (bad) { setError(bad); return; }
     }
-    onSave(values);
+    onSave(values, files);
     onClose();
   };
 
   return (
     <Modal title={title} onClose={onClose} onSubmit={submit}>
-      {fields.map(f => (
-        <Field key={f.key} label={f.label} required={f.required} hint={f.hint}>
-          <input className={inputCls} value={values[f.key]} placeholder={f.placeholder}
-            maxLength={f.maxLength} inputMode={f.inputMode} aria-required={f.required || undefined}
-            onChange={e => change(f.key, e.target.value)} />
-        </Field>
-      ))}
+      {fields.map(f => {
+        if (f.type === 'image') {
+          const file = files[f.key];
+          return (
+            <ImagePicker key={f.key} label={f.label} hint={f.hint}
+              current={f.current ? (initial[f.current] as string | null) : null}
+              file={file instanceof File ? file : null} removed={file === 'remove'}
+              onPick={picked => setFiles(prev => { const { [f.key]: _drop, ...rest } = prev; return picked ? { ...rest, [f.key]: picked } : rest; })}
+              onRemove={() => setFiles(prev => ({ ...prev, [f.key]: 'remove' }))} />
+          );
+        }
+        return (
+          <Field key={f.key} label={f.label} required={f.required} hint={f.hint}>
+            {f.type === 'select' ? (
+              <select className={inputCls} value={values[f.key]} aria-required={f.required || undefined} onChange={e => change(f.key, e.target.value)}>
+                {!f.required && <option value="">—</option>}
+                {f.options?.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            ) : f.type === 'color' ? (
+              <div className="flex items-center gap-3">
+                <input type="color" aria-label={f.label} value={values[f.key] || '#000000'} onChange={e => change(f.key, e.target.value)}
+                  className="h-11 sm:h-9 w-16 p-1 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] cursor-pointer" />
+                <span className="text-[13px] text-[color:var(--muted)]">{values[f.key] ? values[f.key].toUpperCase() : 'Not set'}</span>
+                {values[f.key] && !f.required && (
+                  <button type="button" onClick={() => change(f.key, '')} className="text-[12px] min-h-[44px] sm:min-h-0 border-none bg-transparent cursor-pointer text-[color:var(--muted)] hover:text-[color:var(--text)] underline">Clear</button>
+                )}
+              </div>
+            ) : f.type === 'textarea' ? (
+              <textarea className={`${inputCls} h-auto py-2`} rows={3} value={values[f.key]} placeholder={f.placeholder} maxLength={f.maxLength}
+                onChange={e => change(f.key, e.target.value)} />
+            ) : (
+              <input className={inputCls} type={f.type === 'date' ? 'date' : 'text'} value={values[f.key]} placeholder={f.placeholder}
+                maxLength={f.maxLength} inputMode={f.inputMode} aria-required={f.required || undefined}
+                onChange={e => change(f.key, e.target.value)} />
+            )}
+          </Field>
+        );
+      })}
       <ErrorLine msg={error} />
       <div className="flex items-center justify-between gap-2 pt-1">
         {dirty
@@ -142,7 +183,7 @@ export function EditModal({ title, fields, initial, draftKey, error: initialErro
           : <span />}
         <div className="flex gap-2">
           <Btn variant="ghost" className={touchBtn} onClick={onClose}>Cancel</Btn>
-          <Btn type="submit" className={touchBtn}>Save changes</Btn>
+          <Btn type="submit" className={touchBtn}>{submitLabel}</Btn>
         </div>
       </div>
     </Modal>
@@ -266,15 +307,19 @@ export function TransferModal({ kind, name, draftKey, error, onTransfer, onClose
 
 /* ─── Add player / manager ───────────────────────────────────── */
 const POSITIONS = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward'];
-type MemberDraft = { name: string; position: string; jersey: string; age: string; nationality: string; phone: string };
+type MemberDraft = {
+  name: string; position: string; jersey: string; age: string; nationality: string; phone: string;
+  nick_name: string; role: string; market_value: string;
+};
 
 export function AddMemberModal({ clubName, initialRole, draftKey, error: initialError, onAdd, onClose }: {
   clubName: string; initialRole: 'player' | 'manager'; draftKey: string; error?: string;
-  onAdd: (role: 'player' | 'manager', payload: Record<string, unknown>) => void; onClose: () => void;
+  onAdd: (role: 'player' | 'manager', payload: Record<string, unknown>, files: { profile_image?: File }) => void; onClose: () => void;
 }) {
   const [role, setRole] = useState<'player' | 'manager'>(initialRole);
+  const [photo, setPhoto] = useState<File | null>(null);
   const [f, setF] = useState<MemberDraft>(() =>
-    getDraft<MemberDraft>(draftKey) ?? { name: '', position: POSITIONS[2], jersey: '', age: '', nationality: '', phone: '' });
+    getDraft<MemberDraft>(draftKey) ?? { name: '', position: POSITIONS[2], jersey: '', age: '', nationality: '', phone: '', nick_name: '', role: '', market_value: '' });
   const [error, setError] = useState(initialError ?? '');
 
   const set = (key: keyof MemberDraft, v: string) =>
@@ -286,14 +331,18 @@ export function AddMemberModal({ clubName, initialRole, draftKey, error: initial
     setError('');
     const payload: Record<string, unknown> = { name: f.name.trim() };
     if (f.nationality.trim()) payload.nationality = f.nationality.trim();
+    if (f.role.trim())        payload.role = f.role.trim();
     if (role === 'player') {
+      // Every column of the players table that a person can fill in.
       payload.position = f.position;
       if (f.jersey) payload.jersey_number = Number(f.jersey);
       if (f.age) payload.age = Number(f.age);
+      if (f.nick_name.trim()) payload.nick_name = f.nick_name.trim();
+      if (f.market_value) payload.market_value = Number(f.market_value);
     } else if (f.phone.trim()) {
       payload.phone = f.phone.trim();
     }
-    onAdd(role, payload);
+    onAdd(role, payload, photo ? { profile_image: photo } : {});
     onClose();
   };
 
@@ -328,6 +377,16 @@ export function AddMemberModal({ clubName, initialRole, draftKey, error: initial
           : <Field label="Phone"><input className={inputCls} inputMode="tel" value={f.phone} onChange={e => set('phone', e.target.value)} /></Field>}
         <Field label="Nationality"><input className={inputCls} value={f.nationality} onChange={e => set('nationality', e.target.value)} /></Field>
       </div>
+      {role === 'player' && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Nickname" hint="max 20"><input className={inputCls} maxLength={20} value={f.nick_name} onChange={e => set('nick_name', e.target.value)} /></Field>
+          <Field label="Market value" hint="KES"><input className={inputCls} inputMode="numeric" value={f.market_value} onChange={e => set('market_value', e.target.value.replace(/\D/g, ''))} /></Field>
+        </div>
+      )}
+      <Field label={role === 'player' ? 'Squad role' : 'Role'} hint={role === 'player' ? 'e.g. captain' : 'e.g. head coach'}>
+        <input className={inputCls} value={f.role} onChange={e => set('role', e.target.value)} />
+      </Field>
+      <ImagePicker label="Photo" shape="round" hint="Optional · JPG, PNG, WebP or GIF up to 5 MB" file={photo} onPick={setPhoto} />
       <ErrorLine msg={error} />
       <Footer>
         <Btn variant="ghost" className={touchBtn} onClick={onClose}>Cancel</Btn>

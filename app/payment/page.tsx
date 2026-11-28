@@ -4,12 +4,15 @@ import { useEffect, useState, useCallback, Suspense, useRef } from 'react';
 import { useQuery, patchQuery, optimistic } from '@/lib/query';
 import { useViewState } from '@/lib/view-state';
 import { Pagination } from '@/components/pagination';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageShell, Icon, Btn } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
+import { usePaged } from '@/lib/use-paged';
+import { PagedFooter } from '@/components/pagination';
 import { AdPayButton, SUPPORT_EMAIL, supportMailto } from '@/components/ad-pay';
 import {
-  UserPrefs, isAdvertiser, isAdmin, getPlans, subscribeToPlan,
+  UserPrefs, isAdvertiser, isAdmin, getPlans, subscribeToPlan, buyMatchPass, getMatchPasses, getMatchesByAuthorId,
   getCurrentSubscription, getSubscriptionHistory, cancelSubscription,
   getMyPayments, failAdPayment, roleDashboard,
   pollPaymentUntilSettled,
@@ -71,6 +74,8 @@ export default function PaymentPage() {
   );
 }
 
+/** Clubs play about one match a week. Must match PlanSubscriptionService::MATCHES_PER_MONTH on the server. */
+const MATCHES_PER_MONTH = 4;
 const qualityPrice: Record<number,number> = {
  // 480: 0,
   720: 100,
@@ -81,7 +86,7 @@ const qualityPrice: Record<number,number> = {
  
 // ── Inner Component ─────────────────────────────────────
 function PaymentPageInner() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADVERTISER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.ADVERTISER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -101,6 +106,23 @@ function PaymentPageInner() {
   const setSelectedSlug = setSlugChoice;
   const [selectedQuality, setSelectedQuality] = useViewState<number>('pay:quality', 480);
 
+  // Pay per match (default: most clubs play about one match a week and buy things as they need them) or monthly.
+  const [billing, setBilling] = useViewState<'match' | 'month'>('pay:billing', 'match');
+  const perMatch = billing === 'match';
+  const [passMatchId, setPassMatchId] = useViewState<string>('pay:passmatch', '');
+  const myMatchesQ = useQuery('pay:my-matches', async () => {
+    const u = UserPrefs.get();
+    return u ? Object.values(await getMatchesByAuthorId(u.id)) : [];
+  }, { staleTime: 60_000, enabled: !advertiserOnly });
+  const passesQ = useQuery('pay:match-passes', getMatchPasses, { staleTime: 60_000, enabled: !advertiserOnly });
+  const passes = passesQ.data ?? [];
+  const coveredIds = new Set(passes.filter(x => x.status === 'active').map(x => x.match_id));
+  // Matches that can still be bought: yours, not finished, not the league's own fixture, no pass yet.
+  const buyableMatches = (myMatchesQ.data ?? []).filter(m => ['scheduled', 'live'].includes(m.status ?? '') && !m.is_league_fixture && !coveredIds.has(m.id));
+  const passMatch = buyableMatches.find(m => m.id === passMatchId) ?? null;
+  const matchLabel = (m: { homeTeam?: { name?: string }; awayTeam?: { name?: string }; date?: string | null }) =>
+    `${m.homeTeam?.name ?? 'Home'} vs ${m.awayTeam?.name ?? 'Away'}${m.date ? ` · ${new Date(m.date).toLocaleDateString()}` : ''}`;
+
   const subQ = useQuery('subscription', async () => {
     const [cur, hist] = await Promise.all([getCurrentSubscription(), getSubscriptionHistory()]);
     return { cur, hist };
@@ -114,6 +136,7 @@ function PaymentPageInner() {
   const adPayments: PaymentData[] = paymentsQ.data ?? [];
   const adPaymentsLoading = paymentsQ.isLoading;
   const [adPayPage, setAdPayPage] = useViewState('pay:adpage', 1);
+  const [subHistPage, setSubHistPage] = useViewState('pay:subhistpage', 1);
   const AD_PAY_PAGE_SIZE = 10;
 
   // Checkout dialog
@@ -138,6 +161,12 @@ function PaymentPageInner() {
   const cancelDialogRef = useRef<HTMLDivElement>(null);
 
   const selectedPlan = plans.find(p => p.slug === selectedSlug) ?? plans[0];
+  const pagedPasses = usePaged(passes, 'pay:passes', 5);
+  // What one purchase costs: the plan's monthly price or its per-match price, plus the chosen video quality.
+  // The quality charge is monthly; a match is about a quarter of a month (one match a week), so per match it is divided by 4.
+  const planCost = (p: PlanData) => perMatch
+    ? (p.match_price ?? 0) + Math.round((qualityPrice[selectedQuality] ?? 0) / MATCHES_PER_MONTH)
+    : p.price + (qualityPrice[selectedQuality] ?? 0);
 
   // ── Data (re)loading ──────────────────────────────────
   const loadSubscription = () => subQ.refetch();
@@ -168,7 +197,7 @@ function PaymentPageInner() {
     setMpesaPhone(''); setMpesaError('');
     setCardName(''); setCardNum(''); setCardExp(''); setCardCvc(''); setCardError('');
     setProcessing(false);
-    setPayStep(selectedPlan.price === 0 ? 'free' : 'method');
+    setPayStep(planCost(selectedPlan) === 0 ? 'free' : 'method');
     setDialogOpen(true);
   };
 
@@ -197,7 +226,7 @@ function PaymentPageInner() {
   const finishPayment = async (txCode: string) => {
     const pendingAdPay = adPayments.find(p => p.status === 'pending');
    // if (pendingAdPay) await confirmAdPayment(pendingAdPay.id, txCode);
-    await Promise.all([loadSubscription(), loadAdPayments()]);
+    await Promise.all([loadSubscription(), loadAdPayments(), passesQ.refetch(), myMatchesQ.refetch()]);
     setPayStep('success');
   };
 
@@ -211,7 +240,9 @@ function PaymentPageInner() {
       const paymentDetails={
         phone:mpesaPhone
       }
-      const subscription = await subscribeToPlan(selectedPlan.id,selectedQuality,paymentDetails,"mpesa");
+      const subscription = perMatch
+        ? await buyMatchPass(passMatchId, selectedPlan.id, selectedQuality, paymentDetails, 'mpesa')
+        : await subscribeToPlan(selectedPlan.id,selectedQuality,paymentDetails,"mpesa");
 
       if (!subscription.payment_id) {
         throw new Error('Could not start the payment. Please try again.');
@@ -247,7 +278,9 @@ function PaymentPageInner() {
         card_expiry: cardExp,
         card_cvc: cardCvc
       }
-     const response = await subscribeToPlan(selectedPlan.id,selectedQuality,paymentDetails,"card");
+     const response = perMatch
+        ? await buyMatchPass(passMatchId, selectedPlan.id, selectedQuality, paymentDetails, 'card')
+        : await subscribeToPlan(selectedPlan.id,selectedQuality,paymentDetails,"card");
       console.log('repsonse: ', response);
       await delay(2800);
      // await finishPayment(`CARD${Date.now()}`);
@@ -278,6 +311,9 @@ function PaymentPageInner() {
   };
 
   // ── Pagination ────────────────────────────────────────
+  const SUB_HIST_PAGE_SIZE = 8;
+  const subHistPages = Math.max(1, Math.ceil(subHistory.length / SUB_HIST_PAGE_SIZE));
+  const subHistRows = subHistory.slice((Math.min(subHistPage, subHistPages) - 1) * SUB_HIST_PAGE_SIZE, Math.min(subHistPage, subHistPages) * SUB_HIST_PAGE_SIZE);
   const adPayTotalPages = Math.max(1, Math.ceil(adPayments.length / AD_PAY_PAGE_SIZE));
   const paginatedAdPays = adPayments.slice(
     (adPayPage - 1) * AD_PAY_PAGE_SIZE,
@@ -293,15 +329,12 @@ function PaymentPageInner() {
 
   // ── Render ────────────────────────────────────────────
   return (
-    <PageShell title="Plans & Billing">
+    <PageShell title={advertiserOnly ? 'Ad payments' : 'Plans & Billing'}>
       <div className="fluid-pad flex flex-col gap-4 pb-10 sm:gap-6" style={{ maxWidth: 940 }}>
 
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] sm:text-[28px]">
-              {advertiserOnly ? 'Ad Payments' : 'Plans & Billing'}
-            </h1>
             <p className="text-[14px] text-[color:var(--muted)] mt-1">
               {advertiserOnly
                 ? 'Track and manage your campaign payments.'
@@ -317,8 +350,8 @@ function PaymentPageInner() {
           )}
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-1 w-fit" role="tablist" aria-label="Payment sections">
+        {/* Tabs (advertisers only have one, so no bar) */}
+        {availableTabs.length > 1 && <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-1 w-fit" role="tablist" aria-label="Payment sections">
           {availableTabs.map(t => (
             <button
               key={t.key}
@@ -336,7 +369,7 @@ function PaymentPageInner() {
               {t.icon}{t.label}
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* ── Plans Tab ── */}
         {tab === 'plans' && !advertiserOnly && (
@@ -351,11 +384,43 @@ function PaymentPageInner() {
               </div>
             ) : (
               <>
+                {/* Pay for one match when you need it, or monthly: same plans, same features. */}
+                <div className="flex flex-col gap-3 mb-4">
+                  <div role="radiogroup" aria-label="How to pay" className="inline-flex self-start gap-1 p-1 rounded-xl bg-[color:var(--surface2)]">
+                    {([['match', 'Pay per match'], ['month', 'Monthly']] as const).map(([k, label]) => (
+                      <button key={k} role="radio" aria-checked={billing === k} onClick={() => setBilling(k)}
+                        className={`h-10 px-4 rounded-lg text-[13px] font-medium cursor-pointer border-none ${billing === k ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {perMatch && (
+                    <div className="broadcast-card rounded-lg p-4 flex flex-col gap-2">
+                      <label htmlFor="pass-match" className="text-[12px] font-medium text-[color:var(--muted)]">Which match is this for?</label>
+                      {myMatchesQ.isLoading ? <div className="h-11 rounded-lg bg-[color:var(--surface2)] animate-pulse" />
+                        : buyableMatches.length === 0 ? (
+                          <p className="text-[13px] text-[color:var(--muted)] m-0">
+                            You have no upcoming match without a pass. <Link href="/matches/create" className="text-[color:var(--green)]">Create a match</Link> first.
+                          </p>
+                        ) : (
+                          <select id="pass-match" value={passMatch?.id ?? ''} onChange={e => setPassMatchId(e.target.value)}
+                            className="h-11 w-full px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[14px] text-[color:var(--text)]">
+                            <option value="">Choose a match…</option>
+                            {buyableMatches.map(m => <option key={m.id} value={m.id}>{matchLabel(m)}</option>)}
+                          </select>
+                        )}
+                      <p className="text-[12px] text-[color:var(--faint)] m-0">Pay only for the matches you stream. Pick the video quality below; it is added to the match price.</p>
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))' }}>
                   {plans.map(p => {
                     const active    = selectedSlug === p.slug;
                     const isCurrent = currentSub?.plan?.slug === p.slug;
-                    const price = (qualityPrice[selectedQuality] ?? 0) + p.price;
+                    const price = planCost(p);
+                    const soldPerMatch = p.match_price != null;
                     return (
                       <button
                         key={p.id}
@@ -391,7 +456,7 @@ function PaymentPageInner() {
                               {price === 0 ? 'Free' : fmtKes(price)}
                             </span>
                             {price > 0 && (
-                              <span className="text-[13px] text-[color:var(--muted)]">/ {p.duration_days}d</span>
+                              <span className="text-[13px] text-[color:var(--muted)]">{perMatch ? '/ match' : `/ ${p.duration_days}d`}</span>
                             )}
                           </div>
                           {p.description && (
@@ -400,9 +465,12 @@ function PaymentPageInner() {
                         </div>
                         <div className="h-px bg-[color:var(--border)] my-3.5" />
                         <ul className="list-none flex flex-col gap-2">
-                          <PlanFeature text={p.max_matches !== null ? `${p.max_matches} matches / cycle` : 'Unlimited matches'} />
+                          {!perMatch && <PlanFeature text={p.max_matches !== null ? `${p.max_matches} matches / cycle` : 'Unlimited matches'} />}
+                          {perMatch && <PlanFeature text="One match, no commitment" />}
                           <PlanFeature text={p.max_cameras !== null ? `${p.max_cameras} cameras` : 'Unlimited cameras'} />
-                          {p.ads_enabled       && <PlanFeature text="Ad injection pipeline" />}
+                          {p.ads_enabled
+                            ? <PlanFeature text="Self-sponsorship ads on your matches (10 free a month)" />
+                            : <PlanFeature text="Donation banners (no self-sponsorship ads)" />}
                           {p.analytics_enabled && <PlanFeature text="Analytics dashboard" />}
                         </ul>
                          <ul className="list-none flex flex-row gap-2 mt-4">
@@ -415,13 +483,13 @@ function PaymentPageInner() {
                           <div className="flex items-center gap-4 flex-wrap mt-4">
                   <button
                     onClick={openDialog}
-                    disabled={currentSub?.plan_id==p.id}
-                    className={currentSub?.plan_id==p.id?"w-full h-11 px-4 rounded-lg border-none bg-[color:var(--faint)] text-white text-[14px] font-medium cursor-pointer inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity sm:w-auto sm:px-6":"w-full h-11 px-4 rounded-lg border-none bg-[color:var(--green)] text-white text-[14px] font-medium cursor-pointer inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity sm:w-auto sm:px-6"}
+                    disabled={perMatch ? (!passMatch || !soldPerMatch) : currentSub?.plan_id==p.id}
+                    className={(perMatch ? (!passMatch || !soldPerMatch) : currentSub?.plan_id==p.id)?"w-full h-11 px-4 rounded-lg border-none bg-[color:var(--faint)] text-white text-[14px] font-medium cursor-pointer inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity sm:w-auto sm:px-6":"w-full h-11 px-4 rounded-lg border-none bg-[color:var(--green)] text-white text-[14px] font-medium cursor-pointer inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity sm:w-auto sm:px-6"}
                   >
                     <Icon name="check" size={16} aria-hidden="true" />
-                    {p.price === 0
-                      ? `Activate ${p.name}`
-                      : `Subscribe — ${fmtKes(price ?? 0)}`}
+                    {perMatch
+                      ? (soldPerMatch ? `Unlock this match — ${fmtKes(price)}` : 'Monthly only')
+                      : p.price === 0 ? `Activate ${p.name}` : `Subscribe — ${fmtKes(price ?? 0)}`}
                   </button>
                   </div>
                       </button>
@@ -430,9 +498,29 @@ function PaymentPageInner() {
                 </div>
                 <div className="flex items-center gap-4 flex-wrap mt-4">
                   <div className="flex items-center gap-1.5 text-[12px] text-[color:var(--faint)]">
-                    <Lock size={11} aria-hidden="true" /> Secure checkout · Cancel anytime
+                    <Lock size={11} aria-hidden="true" /> Secure checkout{perMatch ? ' · No subscription' : ' · Cancel anytime'}
                   </div>
                 </div>
+
+                {perMatch && passes.length > 0 && (
+                  <div className="grid gap-2 mt-6">
+                    <h3 className="text-[15px] font-semibold text-[color:var(--text)] m-0">Your match passes</h3>
+                    <div className="broadcast-card rounded-lg overflow-hidden">
+                      <ul className="m-0 p-0 list-none">
+                        {pagedPasses.rows.map(x => (
+                          <li key={x.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b last:border-b-0 border-[color:var(--border)]">
+                            <div className="min-w-0">
+                              <div className="text-[13px] text-[color:var(--text)] truncate">{x.match ? `${x.match.home_club?.name ?? 'Home'} vs ${x.match.away_club?.name ?? 'Away'}` : 'Match'}</div>
+                              <div className="text-[12px] text-[color:var(--muted)]">{x.plan?.name} · {x.quality}p · {fmtKes(x.amount)}</div>
+                            </div>
+                            <SubStatusBadge status={x.status === 'active' ? 'active' : x.status === 'cancelled' ? 'cancelled' : 'grace'} />
+                          </li>
+                        ))}
+                      </ul>
+                      <PagedFooter paged={pagedPasses} noun="passes" />
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -495,6 +583,43 @@ function PaymentPageInner() {
                         : <X size={13} aria-hidden="true" />}
                       Cancel subscription
                     </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {subHistory.length > 0 && (
+              <div className="grid gap-2">
+                <h3 className="text-[15px] font-semibold text-[color:var(--text)] m-0">Subscription history</h3>
+                <div className="broadcast-card rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-[color:var(--border)]">
+                          {['Plan', 'Status', 'Started', 'Expires', 'Price'].map(h => (
+                            <th key={h} scope="col" className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)] whitespace-nowrap">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {subHistRows.map(h => (
+                          <tr key={h.id} className="border-b last:border-b-0 border-[color:var(--border)]">
+                            <td className="px-4 py-2.5 text-[color:var(--text)] whitespace-nowrap">{h.plan?.name ?? '—'}</td>
+                            <td className="px-4 py-2.5"><SubStatusBadge status={h.status || 'None'} /></td>
+                            <td className="px-4 py-2.5 text-[color:var(--muted)] whitespace-nowrap">{fmtDate(h.starts_at)}</td>
+                            <td className="px-4 py-2.5 text-[color:var(--muted)] whitespace-nowrap">{fmtDate(h.expires_at)}</td>
+                            <td className="px-4 py-2.5 text-[color:var(--text)] tabular-nums whitespace-nowrap">{fmtKes(h.plan?.price ?? 0)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {subHistPages > 1 && (
+                    <Pagination
+                      onPrev={() => setSubHistPage(p => Math.max(1, p - 1))} onNext={() => setSubHistPage(p => Math.min(subHistPages, p + 1))}
+                      prevDisabled={subHistPage <= 1} nextDisabled={subHistPage >= subHistPages}>
+                      Page {Math.min(subHistPage, subHistPages)} of {subHistPages} · {subHistory.length} subscriptions
+                    </Pagination>
                   )}
                 </div>
               </div>
@@ -586,7 +711,7 @@ function PaymentPageInner() {
               <div id="payment-dialog-title" className="text-[15px] font-medium text-[color:var(--text)]">
                 {payStep === 'success'
                   ? 'Payment confirmed'
-                  : `${selectedPlan.name}${selectedPlan.price > 0 ? ` · ${fmtKes(selectedPlan.price+(qualityPrice[selectedQuality] ?? 0))}` : ' · Free'}`}
+                  : `${selectedPlan.name}${planCost(selectedPlan) > 0 ? ` · ${fmtKes(planCost(selectedPlan))}` : ' · Free'}`}
               </div>
               {!processing && (
                 <button
@@ -660,7 +785,7 @@ function PaymentPageInner() {
                       onClick={handleMpesaPay}
                       className="flex-[2] h-[42px] rounded-lg border-none bg-[color:var(--green)] text-white text-[14px] font-medium cursor-pointer flex items-center justify-center gap-2"
                     >
-                      <Smartphone size={15} aria-hidden="true" /> Send STK push · {fmtKes(selectedPlan.price+(qualityPrice[selectedQuality] ?? 0))}
+                      <Smartphone size={15} aria-hidden="true" /> Send STK push · {fmtKes(planCost(selectedPlan))}
                     </button>
                   </div>
                 </div>
@@ -686,7 +811,7 @@ function PaymentPageInner() {
                       onClick={handleCardPay}
                       className="flex-[2] h-[42px] rounded-lg border-none bg-[color:var(--green)] text-white text-[14px] font-medium cursor-pointer flex items-center justify-center gap-2"
                     >
-                      <Lock size={14} aria-hidden="true" /> Pay {fmtKes(selectedPlan.price+(qualityPrice[selectedQuality] ?? 0))}
+                      <Lock size={14} aria-hidden="true" /> Pay {fmtKes(planCost(selectedPlan))}
                     </button>
                   </div>
                 </div>

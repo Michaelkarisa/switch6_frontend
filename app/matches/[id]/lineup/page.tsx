@@ -6,6 +6,7 @@ import { useRoleGuard } from '@/lib/auth';
 import { UserPrefs, getMatchById, getPlayersByClub, MatchData, ROLES, shareLineup, type BroadcasterOption } from '@/lib/api';
 import { ensureQuery, invalidateQueries, qk } from '@/lib/query';
 import { searchBroadcastersCached } from '@/lib/queries';
+import { JerseyIcon, getKitColors } from '@/components/jersey-icon';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -237,7 +238,7 @@ function buildInitialAssignments(
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function LineupPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   //const [id,setId] = useState('');
@@ -794,12 +795,8 @@ const handleFormationChange = useCallback((fmt: string) => {
             onClick={e => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[color:var(--border)] flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 font-bold font-mono text-[14px] border-2
-                ${isOnPitch(assignDialog.player.id)
-                  ? 'bg-green-500/20 border-green-500/50 text-[color:var(--green)]'
-                  : 'bg-[color:var(--surface2)] border-[color:var(--border)] text-[color:var(--text)]'}`}>
-                {assignDialog.player.number || '?'}
-              </div>
+              <JerseyIcon size={44} number={assignDialog.player.number || undefined}
+                kit={getKitColors(team?.color, assignDialog.player.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] font-semibold text-[color:var(--text)] truncate">{assignDialog.player.name}</div>
                 <div className="text-[12px] text-[color:var(--muted)] flex items-center gap-1.5 mt-px flex-wrap">
@@ -813,7 +810,7 @@ const handleFormationChange = useCallback((fmt: string) => {
                       : <span className="text-[color:var(--muted)] text-[11px]">Not in squad</span>}
                 </div>
               </div>
-              <button onClick={() => setAssignDialog(null)} aria-label="Close" className="w-8 h-8 grid place-items-center rounded-lg text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface2)] border-none bg-transparent cursor-pointer transition-colors">
+              <button onClick={() => setAssignDialog(null)} aria-label="Close" className="tap w-8 h-8 grid place-items-center rounded-lg text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface2)] border-none bg-transparent cursor-pointer transition-colors">
                 <Icon name="close" size={15} />
               </button>
             </div>
@@ -873,7 +870,7 @@ const handleFormationChange = useCallback((fmt: string) => {
                   className="flex items-center gap-3 px-4 py-3.5 rounded-xl border border-red-500/25 bg-red-500/[.06] cursor-pointer text-left transition-all hover:bg-red-500/10"
                 >
                   <div className="w-9 h-9 rounded-lg grid place-items-center bg-red-500/10 text-[color:var(--red)] shrink-0">
-                    <Icon name="delete" size={18} />
+                    <Icon name="close" size={18} />
                   </div>
                   <div>
                     <div className="text-[14px] font-semibold text-[color:var(--red)]">Remove from Lineup</div>
@@ -895,7 +892,7 @@ const handleFormationChange = useCallback((fmt: string) => {
                 <div className="text-[15px] font-semibold text-[color:var(--text)]">Add Player</div>
                 <div className="text-[12px] text-[color:var(--muted)] mt-px">Added as unassigned — drag to pitch or assign</div>
               </div>
-              <button onClick={() => setShowAdd(false)} aria-label="Close" className="w-8 h-8 grid place-items-center rounded-lg text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface2)] border-none bg-transparent cursor-pointer">
+              <button onClick={() => setShowAdd(false)} aria-label="Close" className="tap w-8 h-8 grid place-items-center rounded-lg text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface2)] border-none bg-transparent cursor-pointer">
                 <Icon name="close" size={15} />
               </button>
             </div>
@@ -972,16 +969,13 @@ const handleFormationChange = useCallback((fmt: string) => {
               {match?.league.name ?? 'Lineup editor'}
             </div>
             <div className="text-[20px] font-semibold tracking-tight text-[color:var(--text)] leading-snug">
-              {match?.homeTeam?.name ?? 'Home'} <span className="text-[color:var(--faint)] font-normal">vs</span> {match?.awayTeam?.name ?? 'Away'}
+              {match?.homeTeam?.name ?? match?.home_club?.name ?? '—'} <span className="text-[color:var(--faint)] font-normal">vs</span> {match?.awayTeam?.name ?? match?.away_club?.name ?? '—'}
             </div>
             <div className="text-[12px] text-[color:var(--muted)] mt-0.5">
               {match?.date}{match?.time ? ` · ${match.time}` : ''}{match?.stadium ? ` · ${match.stadium}` : ''}
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => router.back()} className="h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--text)] text-[13px] cursor-pointer flex items-center gap-1.5 hover:border-[color:var(--green)]/40 transition-colors">
-              <Icon name="arrow-back" size={14} /> Back
-            </button>
             <button onClick={handleSave} disabled={saving} className="h-9 px-3.5 rounded-lg border-none bg-[color:var(--green)] text-white text-[13px] font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-60 hover:opacity-90 transition-opacity">
               {saving ? <span className="spinner" /> : <Icon name="check" size={14} />}
               Save lineup
@@ -1011,6 +1005,16 @@ const handleFormationChange = useCallback((fmt: string) => {
                     {pList.filter(p => p.squadGroup === 'unassigned').length > 0 && ` · ${pList.filter(p => p.squadGroup === 'unassigned').length} unassigned`}
                   </span>
                 </button>
+                {t?.id && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); router.push(`/clubs/${t.id}`); }}
+                    title={`View ${t?.name ?? 'club'} to fix or add missing data`}
+                    aria-label={`View ${t?.name ?? 'club'} club page`}
+                    className={`absolute top-1.5 ${isSaved ? 'right-9' : 'right-1.5'} w-6 h-6 rounded-md grid place-items-center bg-[color:var(--surface3)] text-[color:var(--muted)] hover:text-[color:var(--blue)] hover:bg-blue-500/10 transition-colors cursor-pointer border-none`}
+                  >
+                    <Icon name="eye" size={12} />
+                  </button>
+                )}
                 {isSaved && t?.id && match?.id && (
                   <button
                     onClick={(e) => { e.stopPropagation(); setShareDialog({ clubId: t.id, matchId: match.id }); }}
@@ -1090,34 +1094,29 @@ const handleFormationChange = useCallback((fmt: string) => {
                       cursor: player ? 'pointer' : 'default',
                     }}
                   >
-                    <div
-                      className="w-[44px] h-[44px] rounded-full flex flex-col items-center justify-center transition-all"
-                      style={{
-                        background: player
-                          ? 'linear-gradient(135deg,#1d4ed8,#3b82f6)'
-                          : isHoverTarget
-                            ? 'rgba(34,197,94,.25)'
-                            : 'rgba(255,255,255,.10)',
-                        border: `2px solid ${
-                          player
-                            ? 'rgba(255,255,255,.75)'
-                            : isHoverTarget
-                              ? 'rgba(34,197,94,.80)'
-                              : 'rgba(255,255,255,.28)'
-                        }`,
-                        boxShadow: player ? '0 3px 10px rgba(0,0,0,.40)' : isHoverTarget ? '0 0 0 4px rgba(34,197,94,.15)' : 'none',
-                        transform: isHoverTarget ? 'scale(1.12)' : 'scale(1)',
-                      }}
-                    >
-                      {player ? (
-                        <>
-                          <span className="text-[8px] font-semibold leading-none font-mono text-blue-200">{player.naturalPosition}</span>
-                          <span className="text-[14px] font-bold leading-none text-white font-mono">#{player.number}</span>
-                        </>
-                      ) : (
+                    {player ? (
+                      // The club's own shirt on the pitch, with the squad number on it.
+                      <div className="transition-transform" style={{ transform: isHoverTarget ? 'scale(1.12)' : 'scale(1)' }}>
+                        <JerseyIcon
+                          size={46}
+                          number={player.number || undefined}
+                          captain={(player.role ?? '').toLowerCase() === 'captain'}
+                          kit={getKitColors(team?.color, slot.pos === 'GK' || player.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="w-[44px] h-[44px] rounded-full flex flex-col items-center justify-center transition-all"
+                        style={{
+                          background: isHoverTarget ? 'rgba(34,197,94,.25)' : 'rgba(255,255,255,.10)',
+                          border: `2px dashed ${isHoverTarget ? 'rgba(34,197,94,.80)' : 'rgba(255,255,255,.28)'}`,
+                          boxShadow: isHoverTarget ? '0 0 0 4px rgba(34,197,94,.15)' : 'none',
+                          transform: isHoverTarget ? 'scale(1.12)' : 'scale(1)',
+                        }}
+                      >
                         <span className="text-[10px] font-semibold text-white/40">{slot.pos}</span>
-                      )}
-                    </div>
+                      </div>
+                    )}
                     {player && (
                       <div className="text-[10px] font-semibold text-white max-w-[64px] text-center truncate leading-tight" style={{ textShadow: '0 1px 4px rgba(0,0,0,.6)' }}>
                         {player.name.split(' ').pop()}
@@ -1144,10 +1143,11 @@ const handleFormationChange = useCallback((fmt: string) => {
                     onDragStart={() => handleDragStart(p.id)}
                     onDragEnd={handleDragEnd}
                     onClick={() => setAssignDialog({ player: p })}
-                    className="w-12 h-14 rounded-xl bg-[color:var(--surface2)] border border-[color:var(--border)] flex flex-col items-center justify-center cursor-pointer gap-px px-1 select-none hover:border-[color:var(--blue)]/40 hover:bg-blue-500/[.05] transition-all"
+                    title={`${p.name} · ${p.naturalPosition}`}
+                    className="w-[58px] rounded-xl flex flex-col items-center cursor-pointer gap-0.5 py-1.5 select-none hover:bg-[color:var(--surface2)] transition-colors"
                   >
-                    <span className="text-[12px] font-bold text-[color:var(--text)] font-mono leading-none">#{p.number}</span>
-                    <span className="text-[9px] text-[color:var(--muted)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
+                    <JerseyIcon size={40} number={p.number || undefined} kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
+                    <span className="text-[10px] text-[color:var(--text)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
                     <span className="text-[9px] font-bold text-[color:var(--blue)] font-mono">{p.naturalPosition}</span>
                   </div>
                 ))}
@@ -1175,10 +1175,13 @@ const handleFormationChange = useCallback((fmt: string) => {
                       onDragStart={() => handleDragStart(p.id)}
                       onDragEnd={handleDragEnd}
                       onClick={() => setAssignDialog({ player: p })}
-                      className="w-12 h-14 rounded-xl bg-[color:var(--surface3)] border border-dashed border-[color:var(--border)] flex flex-col items-center justify-center cursor-pointer gap-px px-1 select-none hover:border-[color:var(--green)]/30 hover:bg-[color:var(--hover-glow)] transition-all opacity-70 hover:opacity-100"
+                      title={`${p.name} · ${p.naturalPosition}`}
+                      className="w-[58px] rounded-xl flex flex-col items-center cursor-pointer gap-0.5 py-1.5 select-none hover:bg-[color:var(--surface2)] transition-colors"
                     >
-                      <span className="text-[12px] font-bold text-[color:var(--muted)] font-mono leading-none">#{p.number}</span>
-                      <span className="text-[9px] text-[color:var(--faint)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
+                      <div className="opacity-55">
+                        <JerseyIcon size={40} number={p.number || undefined} kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
+                      </div>
+                      <span className="text-[10px] text-[color:var(--faint)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
                       <span className="text-[9px] font-bold text-[color:var(--muted)] font-mono">{p.naturalPosition}</span>
                     </div>
                   ))}
@@ -1242,16 +1245,16 @@ const handleFormationChange = useCallback((fmt: string) => {
                                 ? 'bg-[color:var(--surface2)] border border-dashed border-[color:var(--border)] hover:border-[color:var(--border)] hover:bg-[color:var(--hover-glow)] opacity-60 hover:opacity-100'
                                 : 'bg-[color:var(--surface2)] border border-[color:var(--border)] hover:bg-[color:var(--hover-glow)]'}`}
                       >
-                        {/* Jersey avatar */}
-                        <div className={`relative w-9 h-9 rounded-full flex items-center justify-center shrink-0 font-bold font-mono text-[13px] border-2
-                          ${onPitch
-                            ? 'bg-green-500/25 text-[color:var(--green)] border-green-500/50 ring-2 ring-green-500/30'
-                            : isStarter
-                              ? 'bg-green-500/15 text-[color:var(--green)] border-green-500/30'
-                              : isSub
-                                ? 'bg-blue-500/15 text-[color:var(--blue)] border-blue-500/30'
-                                : 'bg-[color:var(--surface3)] text-[color:var(--faint)] border-[color:var(--border)]'}`}>
-                          {p.number || '—'}
+                        {/* Club shirt */}
+                        <div className="relative shrink-0 w-10 h-9 grid place-items-center">
+                          <div className={onPitch ? 'ring-2 ring-green-500/40 rounded-md' : isUnassigned ? 'opacity-60' : ''}>
+                            <JerseyIcon
+                              size={38}
+                              number={p.number || undefined}
+                              captain={(p.role ?? '').toLowerCase() === 'captain'}
+                              kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)}
+                            />
+                          </div>
                           {onPitch && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[color:var(--green)] border-2 border-[color:var(--surface)] grid place-items-center">
                               <Icon name="check" size={7} className="text-white" />
@@ -1389,7 +1392,7 @@ function ShareLineupDialog({ matchId, clubId, onClose }: {
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--border)]">
           <div className="text-[15px] font-semibold text-[color:var(--text)]">Share lineup</div>
-          <button onClick={onClose} aria-label="Close share lineup dialog" className="w-8 h-8 rounded-md grid place-items-center text-[color:var(--muted)] hover:text-[color:var(--text)] cursor-pointer border-none bg-transparent">
+          <button onClick={onClose} aria-label="Close share lineup dialog" className="tap w-8 h-8 rounded-md grid place-items-center text-[color:var(--muted)] hover:text-[color:var(--text)] cursor-pointer border-none bg-transparent">
             <Icon name="close" size={16} />
           </button>
         </div>

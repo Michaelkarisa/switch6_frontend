@@ -2,16 +2,18 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/lib/ThemeContext';
 import { Toaster } from '@/components/toaster';
+import { AppFrame } from '@/components/ui';
+import { CookieConsent } from '@/components/cookie-consent';
 
 export const metadata: Metadata = {
   title: 'Switch6',
-  description: 'Professional match management, live streaming, and advertisement platform for football clubs.',
+  description: 'Live multi-camera streaming, match records and audience numbers for grassroots football clubs. Be seen, prove your audience to sponsors, and review every match.',
   keywords: ['sports broadcasting', 'match management', 'live streaming', 'football', 'advertisement','clubs'],
   authors: [{ name: 'Switch6' }],
   robots: 'noindex, nofollow', // internal platform — not for public indexing
   openGraph: {
     title: 'Switch6',
-    description: 'Professional match management and live streaming platform',
+    description: 'Stream your club’s matches live with three phones, then show sponsors the audience you’ve built.',
     type: 'website',
   },
 };
@@ -19,8 +21,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,   // prevent auto-zoom on input focus on iOS
-  userScalable: false,
+  viewportFit: 'cover',   // draw under the notch / home bar; pages keep clear of them with safe-area insets
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#ffffff' },
     { media: '(prefers-color-scheme: dark)',  color: '#0f1117' },
@@ -37,9 +38,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       */}
       <body className="antialiased" style={{ margin: 0, padding: 0 }}>
         <ThemeProvider>
-          {children}
+          <AppFrame>{children}</AppFrame>
           {/* One toaster for the whole app: optimistic updates report failures from any page. */}
           <Toaster />
+          <CookieConsent />
         </ThemeProvider>
       </body>
     </html>

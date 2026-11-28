@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { Btn, LinkBtn, Icon, EmptyState } from '@/components/ui';
 import { Stat } from '@/components/stats-ui';
+import { VettingNotice } from '@/components/vetting-notice';
 import { getAdvertiserDashboard } from '@/lib/api';
 import { useQuery } from '@/lib/query';
 import { PERIOD_LABEL } from '@/lib/ad-wizard';
@@ -16,9 +17,9 @@ export function AdvertiserOverview({ name }: { name: string }) {
 
   return (
     <div className="fluid-pad flex flex-col gap-4 pb-10">
+      <VettingNotice />
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0">Campaign overview</h1>
           <p className="text-[13px] text-[color:var(--muted)] mt-0.5 mb-0">Welcome back, {name}. Here’s how your ads are performing.</p>
         </div>
         <div className="flex gap-2">

@@ -1,12 +1,14 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, useCallback, memo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useMemo, memo, useRef, createContext, useContext } from 'react';
 import { motion } from 'framer-motion';
 import type { LucideIcon } from 'lucide-react';
-import { getUserRole, ROLES } from '@/lib/api';
+import { getUserRole, ROLES, hasRole, isAdmin, hasAdminScope } from '@/lib/api';
 import { getRoleLabel, getRoleColor } from '@/lib/auth';
 import Image from 'next/image';
+import { BackButton } from '@/components/back-button';
+import { useScrollMemory } from '@/lib/scroll-memory';
 import {
   Activity,
   Aperture,
@@ -20,6 +22,7 @@ import {
   ChartColumn,
   CheckCheck,
   ChevronLeft,
+  ArrowRight,
   ChevronRight,
   CircleCheck,
   CircleHelp,
@@ -48,6 +51,7 @@ import {
   PenLine,
   Radio,
   RotateCcw,
+  Ban,
   ScrollText,
   Search,
   SendHorizontal,
@@ -78,10 +82,11 @@ import {
   MemoryStick,
   Settings2Icon,
   Settings,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Flag,
 } from 'lucide-react';
 import { useTheme } from '@/lib/ThemeContext';
-import { loadNotifications, onNotifications, markAllRead, markRead, clearAll, type AppNotification } from '@/lib/notifications';
+import { getNotificationState, onNotifications, startNotificationPolling, loadMoreNotifications, markAllRead, markRead, type AppNotification, type NotificationState } from '@/lib/notifications';
 import { logoutUser, UserPrefs, BASE_URL } from '@/lib/api';
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -109,6 +114,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
 
   // FIXED
   soccer: Trophy,            // instead of Volleyball
+  trophy: Trophy,
+  whistle: Flag,
   chart: ChartColumn,        // instead of Signal
   analytics: ChartColumn,    // better semantic match
 
@@ -120,6 +127,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   warning: TriangleAlert,
   check: CircleCheck,
   'arrow-back': ChevronLeft,
+  'arrow-forward': ArrowRight,
 
   // ADD THESE
   calendar: Calendar,
@@ -150,7 +158,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   play: Play,
   'arrow-down': ArrowDownToLine,
   management: Settings,
-  transfer: ArrowRightLeft
+  transfer: ArrowRightLeft,
+  restore: RotateCcw,   // Restore
+  revoke: Ban           // Revoke
 };
 const missingIcons = new Set<string>();
 
@@ -226,7 +236,7 @@ StatusBadge.displayName = 'StatusBadge';
 interface NavItem { icon: string; label: string; href: string; }
 
 const BROADCASTER_NAV: NavItem[] = [
-  { icon: 'dashboard',     label: 'Dashboard',        href: '/dashboard' },
+  { icon: 'dashboard',     label: 'Overview',         href: '/dashboard' },
   { icon: 'management',    label: 'Clubs & Leagues',   href: '/clubs/manage' },
   { icon: 'soccer',        label: 'Matches',          href: '/matches' },
   { icon: 'advertisement', label: 'My ads',           href: '/advertisement' },
@@ -239,31 +249,52 @@ const BROADCASTER_NAV: NavItem[] = [
 ];
 
 const ADVERTISER_NAV: NavItem[] = [
-  { icon: 'dashboard',     label: 'Dashboard',        href: '/dashboard' },
+  { icon: 'dashboard',     label: 'Overview',         href: '/dashboard' },
   { icon: 'advertisement', label: 'My ads',           href: '/advertisement' },
+  { icon: 'transfer',      label: 'Bids on my ads',   href: '/advertisement/bids' },
+  { icon: 'chart',         label: 'League campaigns', href: '/advertisement/league' },
   { icon: 'event',         label: 'Reports',          href: '/reports' },
-  { icon: 'payment',       label: 'Billing',         href: '/payment' },
+  { icon: 'payment',       label: 'Ad payments',     href: '/payment' },
   { icon: 'settings',      label: 'Settings',         href: '/settings' },
   { icon: 'terms',         label: 'Terms of service', href: '/terms' },
   { icon: 'privacy',       label: 'Privacy Policy',   href: '/privacy' },
 ];
 
-const ADMIN_NAV: NavItem[] = [
-  { icon: 'dashboard',     label: 'Overview',         href: '/admin' },
-  { icon: 'person',        label: 'Users',            href: '/admin/users' },
-  { icon: 'soccer',        label: 'All Matches',      href: '/admin/matches' },
-  { icon: 'payment',       label: 'Plans & Billing',  href: '/admin/plans' },
-  { icon: 'transfer',      label: 'Payments',         href: '/admin/payments' },
-  { icon: 'advertisement', label: 'Advertisements',   href: '/admin/advertisements' },
-  { icon: 'chart',         label: 'Analytics',        href: '/admin/analytics' },
-  { icon: 'event',         label: 'Reports',          href: '/reports' },
-  { icon: 'encoder',       label: 'System',           href: '/admin/system' },
-  { icon: 'settings',      label: 'Settings',         href: '/settings' },
+// Every item is tagged with the admin scope that may see it. Super admins see everything.
+const ADMIN_NAV_ALL: (NavItem & { scope?: 'finance' | 'content' | 'super' })[] = [
+  { icon: 'dashboard',     label: 'Overview',           href: '/admin' },
+  { icon: 'person',        label: 'Admins',             href: '/admin/admins',         scope: 'super' },
+  // Finance panel
+  { icon: 'management',    label: 'Advertiser vetting', href: '/admin/advertisers',    scope: 'finance' },
+  { icon: 'payment',       label: 'Plans & billing',    href: '/admin/plans',          scope: 'finance' },
+  { icon: 'transfer',      label: 'Payments',           href: '/admin/payments',       scope: 'finance' },
+  { icon: 'advertisement', label: 'Advertisements',     href: '/admin/advertisements', scope: 'finance' },
+  { icon: 'chart',         label: 'Bids & refunds',     href: '/admin/bids',           scope: 'finance' },
+  // Content panel
+  { icon: 'soccer',        label: 'Matches',            href: '/admin/matches',        scope: 'content' },
+  { icon: 'trophy',        label: 'Leagues',            href: '/admin/leagues',        scope: 'content' },
+  { icon: 'shield',        label: 'Clubs',              href: '/admin/clubs',          scope: 'content' },
+  { icon: 'person',        label: 'Players',            href: '/admin/players',        scope: 'content' },
+  { icon: 'whistle',       label: 'Referees',           href: '/admin/referees',       scope: 'content' },
+  // Shared
+  { icon: 'person',        label: 'Users',              href: '/admin/users' },
+  { icon: 'chart',         label: 'Analytics',          href: '/admin/analytics' },
+  { icon: 'event',         label: 'Reports',            href: '/reports' },
+  { icon: 'encoder',       label: 'System',             href: '/admin/system',         scope: 'super' },
+  { icon: 'settings',      label: 'Settings',           href: '/settings' },
 ];
 
+function adminNavFor(): NavItem[] {
+  return ADMIN_NAV_ALL.filter(i => {
+    if (!i.scope) return true;
+    if (i.scope === 'super') return hasRole(ROLES.SUPERADMIN);
+    return hasAdminScope(i.scope);
+  });
+}
+
 function navItemsForRole(role: string | null): NavItem[] {
-  if (role === ROLES.ADMIN || role === ROLES.SUPERADMIN) return ADMIN_NAV;
-  if (role === ROLES.ADVERTISER)                          return ADVERTISER_NAV;
+  if (isAdmin())                 return adminNavFor();
+  if (role === ROLES.ADVERTISER) return ADVERTISER_NAV;
   return BROADCASTER_NAV;
 }
 
@@ -288,16 +319,14 @@ function RoleBadge({ role }: { role: string | null }) {
 export const Sidebar = memo(function Sidebar({ 
   userName, 
   onDownload, 
-  downloadingArch, 
+  downloading = false, 
   collapsed = false 
 }: {
   userName: string; 
-  onDownload: (arch: 'arm64' | 'arm32') => void; 
-  downloadingArch: 'arm64' | 'arm32' | null; 
+  onDownload: () => void; 
+  downloading?: boolean; 
   collapsed?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
   
@@ -305,20 +334,6 @@ export const Sidebar = memo(function Sidebar({
   const navItems = navItemsForRole(role);
   const initial = userName?.[0]?.toUpperCase() || 'G';
   const w = collapsed ? 72 : 256;
-
-  // Click-outside handler to close the dropdown
-  useEffect(() => {
-    if (!open) return;
-    
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
 
   const handleLogout = useCallback(async() => { 
     UserPrefs.clear(); 
@@ -334,11 +349,11 @@ export const Sidebar = memo(function Sidebar({
     return pathname === href || pathname?.startsWith(href + '/');
   };
 
-  const isAnyDownloading = downloadingArch !== null;
+  const isAnyDownloading = downloading;
 
   return (
     <motion.aside
-      className="flex flex-col h-screen sticky top-0 overflow-hidden shrink-0 bg-[color:var(--sidebar-bg)] border-r border-[color:var(--border)]"
+      className="flex flex-col h-dvh sticky top-0 overflow-hidden shrink-0 bg-[color:var(--sidebar-bg)] border-r border-[color:var(--border)]"
       initial={false}
       animate={{ width: w }}
       transition={{ type: 'spring', stiffness: 320, damping: 34 }}
@@ -377,7 +392,7 @@ export const Sidebar = memo(function Sidebar({
       )}
 
       {/* Nav links */}
-      <nav className="flex-1 overflow-y-auto px-2 pb-2">
+      <nav className="flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
         {navItems.map(item => {
           const active = isActive(item.href);
           return (
@@ -402,56 +417,17 @@ export const Sidebar = memo(function Sidebar({
       {/* Footer */}
       <div className={`shrink-0 border-t border-[color:var(--sidebar-divider)] ${collapsed ? 'px-2 py-2.5' : 'px-3 py-2.5'}`}>
         {role === ROLES.BROADCASTER && (
-          <div className="relative mb-1">
-            {/* Main Download Toggle Button */}
+          <div className="mb-1">
+            {/* One universal app file: it installs on both 32-bit and 64-bit phones, so there is nothing to choose. */}
             <button
-              onClick={() => setOpen(o => !o)}
-              className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] hover:opacity-90"
+              onClick={onDownload}
+              disabled={isAnyDownloading}
+              title={collapsed ? 'Download app' : undefined}
+              className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {isAnyDownloading ? <span className="spinner" /> : <Icon name="download" size={15} />}
               {!collapsed && (isAnyDownloading ? 'Downloading...' : 'Download app')}
             </button>
-
-            {/* Download Menu Dropdown */}
-            {open && (
-              <div
-                ref={menuRef}
-                // REDUCED WIDTH: Changed from w-full min-w-[260px] to w-52 (208px)
-                className="absolute bottom-full mb-2 left-0 w-52 max-h-[220px] flex flex-col overflow-hidden rounded-xl bg-[color:var(--surface)] border border-[color:var(--border)] shadow-[var(--shadow-xl)] z-[999] animate-[notif-drop-in_.22s_cubic-bezier(0.32,0,0.12,1)_both]"
-              >
-                <div className="flex items-center justify-between shrink-0 px-4 py-3 border-b border-[color:var(--border)]">
-                  <span className="text-sm font-medium text-[color:var(--text)]">Downloads</span>
-                  <button 
-                    onClick={() => setOpen(false)} 
-                    className="flex items-center gap-1 border-none bg-transparent cursor-pointer rounded px-2 py-1 text-[11px] font-medium text-[color:var(--muted)] hover:text-[color:var(--text)] transition-colors"
-                  >
-                     <Icon name='close' size={12} /> Close
-                  </button>
-                </div>
-                
-                <div className="overflow-y-auto flex-1 p-2 flex flex-col gap-2">
-                  {/* ARM 64 Button */}
-                  <button
-                    onClick={() => onDownload('arm64')}
-                    disabled={isAnyDownloading}
-                    className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] disabled:opacity-70 disabled:cursor-not-allowed hover:opacity-90"
-                  >
-                    {downloadingArch === 'arm64' ? <span className="spinner" /> : <Icon name="phone" size={15} />}
-                    Download Arm 64
-                  </button>
-
-                  {/* ARM 32 Button */}
-                  <button
-                    onClick={() => onDownload('arm32')}
-                    disabled={isAnyDownloading}
-                    className="w-full flex items-center justify-center gap-2 rounded-lg text-white font-medium text-[13px] cursor-pointer border-none transition-all h-9 bg-[color:var(--green)] disabled:opacity-70 disabled:cursor-not-allowed hover:opacity-90"
-                  >
-                    {downloadingArch === 'arm32' ? <span className="spinner" /> : <Icon name="phone" size={15} />}
-                    Download Arm 32 (Older)
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
         
@@ -488,17 +464,24 @@ const NCFG: Record<AppNotification['type'], { color: string; bg: string; border:
 };
 
 export const NotificationBell = memo(function NotificationBell() {
-  const [notes, setNotes] = useState<AppNotification[]>([]);
+  const [ns, setNs]     = useState<NotificationState>(getNotificationState());
   const [open, setOpen]   = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { setNotes(loadNotifications()); return onNotifications(setNotes); }, []);
+  const notes = ns.items;
+  // One background loop (every 5 s) feeds the list; no websockets.
+  useEffect(() => {
+    setNs(getNotificationState());
+    const off = onNotifications(setNs);
+    const stop = startNotificationPolling();
+    return () => { off(); stop(); };
+  }, []);
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
-  const unread = notes.filter(n => !n.read).length;
+  const unread = ns.unread;
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -536,11 +519,6 @@ export const NotificationBell = memo(function NotificationBell() {
               {unread > 0 && (
                 <button onClick={() => markAllRead()} className="flex items-center gap-1 border-none bg-transparent cursor-pointer rounded px-2 py-1 text-[11px] font-medium text-[color:var(--muted)] hover:text-[color:var(--text)] transition-colors">
                   <CheckCheck size={12} />All read
-                </button>
-              )}
-              {notes.length > 0 && (
-                <button onClick={() => clearAll()} className="flex items-center gap-1 border-none bg-transparent cursor-pointer rounded px-2 py-1 text-[11px] font-medium text-[color:var(--muted)] hover:text-[color:var(--text)] transition-colors">
-                  <X size={12} />Clear
                 </button>
               )}
             </div>
@@ -582,6 +560,15 @@ export const NotificationBell = memo(function NotificationBell() {
                 </div>
               );
             })}
+            {ns.hasMore && (
+              <button
+                onClick={() => { void loadMoreNotifications(); }}
+                disabled={ns.loadingMore}
+                className="w-full border-none bg-transparent cursor-pointer py-3 text-[12px] font-medium text-[color:var(--blue)] hover:bg-[color:var(--hover-glow)] disabled:opacity-60"
+              >
+                {ns.loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -598,25 +585,25 @@ export const TopBar = memo(function TopBar({ userName, isDark, isNight = false, 
   const initial = userName?.[0]?.toUpperCase() || 'G';
   const [refreshing, setRefreshing] = useState(false);
   return (
-    <div className="flex items-center gap-3 sticky top-0 z-40 shrink-0 backdrop-blur-lg h-[60px] px-5 bg-[color:var(--topbar-bg)] border-b border-[color:var(--border)] text-[color:var(--text)]">
+    <div className="flex items-center gap-2 sm:gap-3 sticky top-0 z-40 shrink-0 backdrop-blur-lg h-[60px] px-3 sm:px-5 bg-[color:var(--topbar-bg)] border-b border-[color:var(--border)] text-[color:var(--text)]">
       {onMenuToggle && (
         <button
           onClick={onMenuToggle}
-          className="grid place-items-center rounded-lg border-none cursor-pointer transition-colors shrink-0 w-[34px] h-[34px] text-[color:var(--muted)] bg-[color:var(--surface2)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)]"
+          className="grid place-items-center rounded-lg border-none cursor-pointer transition-colors shrink-0 tap w-10 h-10 sm:w-[34px] sm:h-[34px] text-[color:var(--muted)] bg-[color:var(--surface2)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)]"
         >
           <Icon name={menuOpen ? 'menu1' : 'menu0'} size={18} />
         </button>
       )}
-      <div>
-        <div className="text-[11px] font-normal text-[color:var(--muted)] tracking-[.02em]">
+      <div className="min-w-0">
+        <div className="hidden sm:block text-[11px] font-normal text-[color:var(--muted)] tracking-[.02em]">
           {isNight ? 'Night control room' : isLight ? 'Day mode' : 'Dark studio mode'}
         </div>
-        <div className="font-semibold leading-tight text-[16px] tracking-[-0.03em] text-[color:var(--text)] truncate max-w-[140px] sm:text-[22px] sm:max-w-none">{title}</div>
+        <div className="font-semibold leading-tight text-[16px] tracking-[-0.03em] text-[color:var(--text)] truncate max-w-[34vw] sm:text-[22px] sm:max-w-none">{title}</div>
       </div>
       <div className="flex-1" />
       <button
         onClick={onToggleTheme}
-        className="flex items-center gap-1.5 rounded-lg border cursor-pointer text-[13px] font-normal shrink-0 transition-all h-9 px-3 border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--text)] hover:border-[color:var(--green)]/40 hover:text-[color:var(--green)]"
+        className="flex items-center gap-1.5 rounded-lg border cursor-pointer text-[13px] font-normal shrink-0 transition-all tap h-10 sm:h-9 px-3 border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--text)] hover:border-[color:var(--green)]/40 hover:text-[color:var(--green)]"
       >
         <Icon name={isLight ? 'sun' : 'moon'} size={15} />
         <span className="hidden sm:inline">{isNight ? 'Night' : isLight ? 'Day' : 'Dark'}</span>
@@ -627,13 +614,13 @@ export const TopBar = memo(function TopBar({ userName, isDark, isNight = false, 
           disabled={refreshing}
           aria-busy={refreshing || undefined}
           aria-label="Refresh"
-          className="grid place-items-center rounded-lg border-none cursor-pointer shrink-0 w-[34px] h-[34px] text-[color:var(--muted)] bg-[color:var(--surface2)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors"
+          className="grid place-items-center rounded-lg border-none cursor-pointer shrink-0 tap w-10 h-10 sm:w-[34px] sm:h-[34px] text-[color:var(--muted)] bg-[color:var(--surface2)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors"
         >
           {refreshing ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={17} />}
         </button>
       )}
       <NotificationBell />
-      <div className="grid place-items-center rounded-lg font-semibold text-white text-[13px] shrink-0 w-[34px] h-[34px] bg-gradient-to-br from-blue-500 to-pink-500">
+      <div className="grid place-items-center rounded-lg font-semibold text-white text-[13px] shrink-0 w-9 h-9 sm:w-[34px] sm:h-[34px] bg-gradient-to-br from-blue-500 to-pink-500">
         {initial}
       </div>
     </div>
@@ -688,7 +675,7 @@ export const MatchCard = memo(function MatchCard({ match, onClick }: { match: an
       </div>
       <div className="flex items-center gap-3">
         <div className="flex-1 text-right">
-          <div className="text-[13px] font-medium text-[color:var(--text)] leading-tight truncate sm:text-[14px]">{match.homeTeam?.name || 'Home'}</div>
+          <div className="text-[13px] font-medium text-[color:var(--text)] leading-tight truncate sm:text-[14px]">{match.homeTeam?.name ?? match.home_club?.name ?? '—'}</div>
           <div className="text-[11px] text-[color:var(--faint)] mt-0.5">Home</div>
         </div>
         <div className="text-center min-w-[52px] px-1">
@@ -697,7 +684,7 @@ export const MatchCard = memo(function MatchCard({ match, onClick }: { match: an
           </div>
         </div>
         <div className="flex-1">
-          <div className="text-[13px] font-medium text-[color:var(--text)] leading-tight truncate sm:text-[14px]">{match.awayTeam?.name || 'Away'}</div>
+          <div className="text-[13px] font-medium text-[color:var(--text)] leading-tight truncate sm:text-[14px]">{match.awayTeam?.name ?? match.away_club?.name ?? '—'}</div>
           <div className="text-[11px] text-[color:var(--faint)] mt-0.5">Away</div>
         </div>
       </div>
@@ -1037,12 +1024,51 @@ export function PrimaryButton({ label, loading, onClick, disabled, fullWidth = f
 }
 
 // ─── PageShell ────────────────────────────────────────────────
-export function PageShell({ children, title }: { children: React.ReactNode; title: string }) {
+/** Where "Back" goes when the page was opened directly and there's no history. */
+function backFallback(pathname: string | null): string {
+  if (!pathname) return '/dashboard';
+  if (pathname.startsWith('/admin')) return '/admin';
+  if (pathname.startsWith('/matches')) return '/matches';
+  if (pathname.startsWith('/advertisement')) return '/advertisement';
+  if (pathname.startsWith('/clubs') || pathname.startsWith('/leagues') || pathname.startsWith('/players')) return '/clubs/manage';
+  return '/dashboard';
+}
+
+// ─────────────────────────────────────────────────────────────
+// App frame — the sidebar and top bar live in the ROOT layout, so they are built once and stay
+// mounted while you move between pages. A page only swaps what is inside <main>.
+// ─────────────────────────────────────────────────────────────
+type FrameMeta = { title: string; back?: boolean };
+// useLayoutEffect warns during server rendering; on the server there is nothing to lay out, so fall back to useEffect.
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const FrameContext = createContext<{ setMeta: (m: FrameMeta) => void } | null>(null);
+
+/** Pages without the app chrome: the welcome page and sign-in / sign-up. */
+const NO_CHROME = new Set(['/', '/login', '/register']);
+
+/** The scrolling content area. Keyed by pathname, so each page gets its own and scroll memory works per page. */
+function ScrollMain({ pathname, showBack, children }: { pathname: string; showBack: boolean; children: React.ReactNode }) {
+  const mainRef = useScrollMemory(pathname);
+  return (
+    <main ref={mainRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain w-full" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      {showBack && (
+        <div className="fluid-pad" style={{ paddingTop: 12, paddingBottom: 0 }}>
+          <BackButton fallback={backFallback(pathname)} />
+        </div>
+      )}
+      {children}
+    </main>
+  );
+}
+
+function Chrome({ title, back, children }: { title: string; back?: boolean; children: React.ReactNode }) {
   const { isDark, isNight, isLight, toggle } = useTheme();
-  
-  // 1. Updated state to track the specific architecture being downloaded
-  const [downloadingArch, setDownloadingArch] = useState<'arm64' | 'arm32' | null>(null);
-  
+  const pathname = usePathname() ?? '';
+  // A page the sidebar links to needs no back button; every other page gets the same one, in the same place.
+  const sidebarHrefs = new Set<string>([...BROADCASTER_NAV, ...ADVERTISER_NAV, ...ADMIN_NAV_ALL].map(i => i.href));
+  const showBack = back ?? !sidebarHrefs.has(pathname);
+
+  const [downloading, setDownloading] = useState(false);
   const [collapsed, setCollapsed]     = useState(false);
   const [isMobile, setIsMobile]       = useState(false);
   const [mobileOpen, setMobileOpen]   = useState(false);
@@ -1063,63 +1089,80 @@ export function PageShell({ children, title }: { children: React.ReactNode; titl
     return () => window.removeEventListener('resize', check);
   }, []);
 
+  // On a phone the drawer closes by itself once you have picked a page.
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
   const toggleCollapsed = useCallback(() => {
     if (isMobile) { setMobileOpen(p => !p); }
     else { setCollapsed(p => { const n = !p; window.localStorage.setItem('switch6-sidebar-collapsed', String(n)); return n; }); }
   }, [isMobile]);
 
-  // 2. Updated download handler to accept the architecture and adjust the URL/filename
-  const handleDownload = useCallback(async (arch: 'arm64' | 'arm32') => {
-    setDownloadingArch(arch);
+  // One universal APK for 32-bit and 64-bit phones.
+  const handleDownload = useCallback(async () => {
+    setDownloading(true);
     try {
-      // Adjust the filename based on the selected architecture
-      const fileName = arch === 'arm64' ? 'Switch6-arm64.apk' : 'Switch6-arm32.apk';
+      const fileName = 'Switch6.apk';
       const res = await fetch(`${BASE_URL}/download/${fileName}`);
-      
       if (!res.ok) throw new Error('Download failed');
-      
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); 
-      a.href = url; 
-      a.download = fileName; 
-      
-      // Best practice: append to DOM before clicking (fixes issues in Safari/Firefox)
-      document.body.appendChild(a); 
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);   // Safari/Firefox need it in the DOM before the click
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (error) {
-      console.error("Download failed:", error);
-      // Optionally trigger a toast notification here
-    } finally { 
-      setDownloadingArch(null); 
+      console.error('Download failed:', error);
+    } finally {
+      setDownloading(false);
     }
   }, []);
 
   return (
-    <div className="app-shell grid h-screen w-full overflow-hidden bg-[color:var(--app-bg)]"
-      style={{ gridTemplateColumns: 'auto minmax(0,1fr)' }}>
+    <div className="app-shell grid h-dvh w-full overflow-hidden bg-[color:var(--app-bg)]"
+      style={{ gridTemplateColumns: 'auto minmax(0,1fr)', paddingTop: 'env(safe-area-inset-top)' }}>
       {isMobile && mobileOpen && (
         <div onClick={() => setMobileOpen(false)} className="fixed inset-0 z-[49] bg-black/50 backdrop-blur-sm" />
       )}
       <div style={isMobile ? { position: 'fixed', top: 0, left: 0, height: '100vh', zIndex: 50, transform: mobileOpen ? 'translateX(0)' : 'translateX(-100%)', transition: 'transform .25s cubic-bezier(0.32,0,0.12,1)' } : {}}>
-        {/* 3. Pass the new props to Sidebar */}
-        <Sidebar 
-          userName={userName} 
-          onDownload={handleDownload} 
-          downloadingArch={downloadingArch} 
-          collapsed={isMobile ? false : collapsed} 
-        />
+        <Sidebar userName={userName} onDownload={handleDownload} downloading={downloading} collapsed={isMobile ? false : collapsed} />
       </div>
-      <div className="app-workspace flex h-screen min-w-0 flex-col overflow-hidden" style={isMobile ? { gridColumn: '1/-1' } : {}}>
+      <div className="app-workspace flex h-dvh min-w-0 flex-col overflow-hidden" style={isMobile ? { gridColumn: '1/-1' } : {}}>
         <TopBar userName={userName} isDark={isDark} isNight={isNight} isLight={isLight} onToggleTheme={toggle} title={title} onMenuToggle={toggleCollapsed} menuOpen={isMobile ? mobileOpen : !collapsed} />
-        <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto w-full">
-          {children}
-        </main>
+        <ScrollMain key={pathname} pathname={pathname} showBack={showBack}>{children}</ScrollMain>
       </div>
     </div>
   );
+}
+
+/** Mounted once in the root layout. */
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? '';
+  const [meta, setMetaState] = useState<FrameMeta>({ title: '' });
+  const setMeta = useCallback((m: FrameMeta) => {
+    setMetaState(prev => (prev.title === m.title && prev.back === m.back ? prev : m));
+  }, []);
+  const ctx = useMemo(() => ({ setMeta }), [setMeta]);
+
+  if (NO_CHROME.has(pathname)) return <>{children}</>;
+  return (
+    <FrameContext.Provider value={ctx}>
+      <Chrome title={meta.title} back={meta.back}>{children}</Chrome>
+    </FrameContext.Provider>
+  );
+}
+
+/**
+ * What a page wraps itself in. Inside the root frame it only tells the top bar its title (and whether to show Back);
+ * the sidebar and top bar are not rebuilt. Outside a frame (error pages) it draws the whole chrome itself.
+ */
+export function PageShell({ children, title, back }: { children: React.ReactNode; title: string; back?: boolean }) {
+  const frame = useContext(FrameContext);
+  useIsoLayoutEffect(() => { frame?.setMeta({ title, back }); }, [frame, title, back]);
+  if (frame) return <>{children}</>;
+  return <Chrome title={title} back={back}>{children}</Chrome>;
 }
 
 // ─── Btn ──────────────────────────────────────────────────────
@@ -1129,10 +1172,10 @@ export type BtnSize = 'sm' | 'md' | 'lg';
 /** Shared look for Btn and LinkBtn. Green buttons always carry white text. */
 export function btnClass(variant: BtnVariant = 'primary', size: BtnSize = 'md', fullWidth = false, extra = '') {
   const sizeClass = size === 'sm'
-    ? 'h-[30px] px-2.5 text-xs'
+    ? 'h-11 sm:h-[30px] px-3 sm:px-2.5 text-xs'          // 44px on a phone (a thumb), compact from tablet up
     : size === 'lg'
     ? 'h-[46px] px-5 text-[15px]'
-    : 'h-9 px-3.5 text-[13px]';
+    : 'h-11 sm:h-9 px-3.5 text-[13px]';
 
   const variantClass = {
     primary:   'bg-[color:var(--green)] text-white border-none hover:opacity-90',

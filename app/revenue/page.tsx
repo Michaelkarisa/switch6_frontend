@@ -4,6 +4,8 @@ import { useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell, SectionHeader, EmptyState, Icon } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
+import { usePaged } from '@/lib/use-paged';
+import { PagedFooter } from '@/components/pagination';
 import {
   UserPrefs, getRevenueSummary,
   type MatchRevenueRow, ROLES,
@@ -19,7 +21,7 @@ const PERIOD_LABEL: Record<string, string> = {
 const fmtKes = (n: number) => `KES ${n.toLocaleString()}`;
 
 export default function RevenuePage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
 
   // Cached + shared with the dashboard: opening this page after the dashboard makes no request.
@@ -43,14 +45,13 @@ export default function RevenuePage() {
 
   const platformTotal = (summary?.total_gross ?? 0) - (summary?.total_earned ?? 0);
 
+  const pagedMatches = usePaged(byMatch, 'revenue:matches', 8);
+
   return (
     <PageShell title="Revenue">
       <div className="fluid-pad flex w-full flex-col gap-4 pb-10">
         <div>
           <div className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Ad revenue share</div>
-          <h1 className="mt-1 text-[26px] font-semibold leading-none tracking-[-0.04em] text-[color:var(--text)] sm:text-[32px]">
-            Revenue
-          </h1>
           <p className="mt-2 text-[13px] text-[color:var(--muted)]">
             How your matches are performing in bid-slot ad revenue, and what you can expect to be paid.
           </p>
@@ -127,7 +128,7 @@ export default function RevenuePage() {
             ) : (
               <div className="flex flex-col gap-2">
                 <SectionHeader title="By match" subtitle="Broken down by ad period (before match, half-time, full-time)" />
-                {byMatch.map(([matchId, rows]) => {
+                {pagedMatches.rows.map(([matchId, rows]) => {
                   const match = rows[0].match;
                   const matchGross = rows.reduce((s, r) => s + r.gross_amount, 0);
                   const matchEarned = rows.reduce((s, r) => s + r.broadcaster_amount, 0);
@@ -136,7 +137,7 @@ export default function RevenuePage() {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="text-[14px] font-semibold text-[color:var(--text)]">
-                            {match?.homeTeam?.name ?? '—'} <span className="text-[color:var(--muted)]">vs</span> {match?.awayTeam?.name ?? '—'}
+                            {match?.homeTeam?.name ?? match?.home_club?.name ?? '—'} <span className="text-[color:var(--muted)]">vs</span> {match?.awayTeam?.name ?? match?.away_club?.name ?? '—'}
                           </div>
                           <div className="mt-0.5 text-xs text-[color:var(--muted)]">{match?.date}{match?.stadium ? ` · ${match.stadium}` : ''}</div>
                         </div>
@@ -162,6 +163,7 @@ export default function RevenuePage() {
                     </div>
                   );
                 })}
+                <div className="rounded-lg overflow-hidden"><PagedFooter paged={pagedMatches} noun="matches" /></div>
               </div>
             )}
           </>

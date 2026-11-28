@@ -25,11 +25,26 @@ const ROLES_OPTIONS = [
     features: ['Upload video / image ads', 'Choose match slots & periods', 'Track impressions & reach', 'M-Pesa payment integration'],
   },
 ];
-const TYPE_OPTIONS = [
-  "Football",
-  "Volleyball",
-  "Basketball",
-  "Rugby",
+// Football is the only supported game for now; the others are shown but can't be picked.
+const TYPE_OPTIONS: { value: string; label: string; enabled: boolean }[] = [
+  { value: 'football',   label: 'Football',   enabled: true  },
+  { value: 'volleyball', label: 'Volleyball (coming soon)', enabled: false },
+  { value: 'basketball', label: 'Basketball (coming soon)', enabled: false },
+  { value: 'rugby',      label: 'Rugby (coming soon)',      enabled: false },
+];
+
+// What an advertiser says they will advertise. Keys match the backend's AdvertiserProfile::CATEGORIES.
+const AD_CATEGORIES: { value: string; label: string }[] = [
+  { value: 'betting',    label: 'Betting & gaming (licence required)' },
+  { value: 'alcohol',    label: 'Alcohol & tobacco' },
+  { value: 'telecom',    label: 'Telecom & internet' },
+  { value: 'finance',    label: 'Banking, SACCO & insurance' },
+  { value: 'retail',     label: 'Retail & e-commerce' },
+  { value: 'fmcg',       label: 'Food & beverages' },
+  { value: 'education',  label: 'Education & training' },
+  { value: 'health',     label: 'Health & wellness' },
+  { value: 'automotive', label: 'Automotive' },
+  { value: 'other',      label: 'Other' },
 ];
 
 export default function RegisterPage() {
@@ -42,7 +57,16 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [role,     setRole]     = useState<string>(ROLES.BROADCASTER);
-  const [game_type,     setType]     = useState('Football');
+  const [game_type,     setType]     = useState('football');
+  // Advertisers answer a few extra questions (step 2) before the account is created.
+  const [step,          setStep]          = useState<1 | 2>(1);
+  const [businessName,  setBusinessName]  = useState('');
+  const [category,      setCategory]      = useState('');
+  const [summary,       setSummary]       = useState('');
+  const [website,       setWebsite]       = useState('');
+  const [licenseNo,     setLicenseNo]     = useState('');
+  const [licenseFile,   setLicenseFile]   = useState<File | null>(null);
+  const [policyOk,      setPolicyOk]      = useState(false);
   const [agreed,   setAgreed]   = useState(false);
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
@@ -89,11 +113,45 @@ export default function RegisterPage() {
     return Object.keys(e).length === 0;
   };
 
+  const isAdvertiser = role === ROLES.ADVERTISER;
+  const isBetting = category === 'betting';
+
+  const validateStep2 = () => {
+    const e: Record<string, string> = {};
+    if (!businessName.trim()) e.businessName = 'Tell us the name of your business or brand';
+    if (!category)            e.category     = 'Choose what you will advertise';
+    if (summary.trim().length < 20) e.summary = 'Describe what you will advertise (at least 20 characters)';
+    if (isBetting && !licenseNo.trim()) e.licenseNo = 'Your betting licence number is required';
+    if (isBetting && !licenseFile)      e.licenseFile = 'Upload a copy of your betting licence';
+    if (!policyOk)            e.policy       = 'You must accept the advertising policy';
+    setErrs(prev => ({ ...prev, ...e }));
+    return Object.keys(e).length === 0;
+  };
+
   const handleRegister = async () => {
+    if (isAdvertiser && step === 1) {
+      // Step 1 is the account; validate it, then ask the advertiser what they will advertise.
+      if (!validate()) return;
+      setErrs({}); setStep(2);
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (!validate()) return;
+    if (isAdvertiser && !validateStep2()) return;
     setLoading(true); setError(''); setSuccess('');
     try {
-      const user = await registerUser({ name, email, phone, password, role, game_type });
+      let payload: Parameters<typeof registerUser>[0];
+      if (isAdvertiser) {
+        const form = new FormData();
+        Object.entries({ name, email, phone, password, role, game_type: 'football', business_name: businessName.trim(), category, advertising_summary: summary.trim(), accept_ad_policy: '1' })
+          .forEach(([k, v]) => form.append(k, String(v)));
+        if (website.trim()) form.append('website', website.trim());
+        if (isBetting) { form.append('license_number', licenseNo.trim()); if (licenseFile) form.append('license_file', licenseFile); }
+        payload = form;
+      } else {
+        payload = { name, email, phone, password, role, game_type: 'football' };
+      }
+      const user = await registerUser(payload);
       UserPrefs.save(user);
       if (user.role) setRoleCookie(user.role);
       const dest = role === ROLES.ADVERTISER ? '/advertisement' : '/dashboard';
@@ -210,9 +268,17 @@ export default function RegisterPage() {
                   </div>
                 )}
               </div>
+              <div className={isAdvertiser && step === 2 ? "hidden" : "contents"}>
               {selectedRole?.key == "broadcaster"&&(
               <div>
-                   <SelectField label="Genre"  value={game_type} options={TYPE_OPTIONS} onChange={(v: string) => setType(v)} />
+                <label htmlFor="game-type" className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Game</label>
+                <div className={fieldCls()}>
+                  <select id="game-type" value={game_type} onChange={e => setType(e.target.value)}
+                    className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans">
+                    {TYPE_OPTIONS.map(o => <option key={o.value} value={o.value} disabled={!o.enabled}>{o.label}</option>)}
+                  </select>
+                </div>
+                <p className="mt-1.5 text-xs text-[var(--muted)]">We’re focused on football for now. More games are coming.</p>
               </div>)}
               {/* Name + Email */}
               <div className="reg-two-col grid grid-cols-2 gap-3.5">
@@ -285,6 +351,66 @@ export default function RegisterPage() {
                 )}
               </div>
 
+              </div>
+              {/* Step 2 — advertisers only: what will you advertise, and what happens if you stray from it */}
+              {isAdvertiser && step === 2 && (
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-3.5 text-[13px] text-[var(--muted)] leading-[1.55]">
+                    <strong className="text-[var(--text)]">Step 2 of 2 · About your advertising.</strong> We use this to keep ads relevant and legal. It also decides who may sponsor leagues.
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Business or brand name</label>
+                    <div className={fieldCls(errs.businessName)}><input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Savanna Sports Ltd" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                    {errs.businessName && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.businessName}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">What will you advertise?</label>
+                    <div className={fieldCls(errs.category)}>
+                      <select value={category} onChange={e => setCategory(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans">
+                        <option value="">Choose a category…</option>
+                        {AD_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      </select>
+                    </div>
+                    {errs.category && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.category}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Describe your products or services</label>
+                    <div className={fieldCls(errs.summary)}><textarea value={summary} onChange={e => setSummary(e.target.value)} rows={3} maxLength={1000} placeholder="What will your ads promote?" className="w-full bg-transparent border-none outline-none text-[15px] text-[var(--text)] p-3 font-sans resize-y" /></div>
+                    {errs.summary && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.summary}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Website <span className="normal-case font-normal">· optional</span></label>
+                    <div className={fieldCls()}><input type="url" value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                  </div>
+                  {isBetting && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/[.07] p-3.5 flex flex-col gap-3">
+                      <p className="m-0 text-[13px] text-[var(--text)]">Betting and gaming advertisers must provide a valid licence. You can start advertising once an admin has verified it.</p>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Licence number</label>
+                        <div className={fieldCls(errs.licenseNo)}><input value={licenseNo} onChange={e => setLicenseNo(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                        {errs.licenseNo && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseNo}</p>}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Copy of your licence (PDF, JPG or PNG, up to 10 MB)</label>
+                        <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setLicenseFile(e.target.files?.[0] ?? null)} className="text-[13px] text-[var(--text)]" />
+                        {errs.licenseFile && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseFile}</p>}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input type="checkbox" checked={policyOk} onChange={e => setPolicyOk(e.target.checked)} className="mt-1 w-5 h-5 accent-[var(--green)]" />
+                      <span className="text-[13px] text-[var(--muted)] leading-[1.55]">
+                        I will only advertise what I described above. I understand that ads outside that topic can be removed without a refund, and
+                        repeat or serious breaches (including unlicensed betting ads) can lead to account suspension.
+                      </span>
+                    </label>
+                    {errs.policy && <p className="mt-1.5 ml-8 text-xs text-[var(--red)]">{errs.policy}</p>}
+                  </div>
+                  <button type="button" onClick={() => { setStep(1); setErrs({}); }} className="self-start bg-transparent border-none text-[13px] text-[var(--green)] cursor-pointer underline p-0">← Back to account details</button>
+                </div>
+              )}
+
               {/* Terms */}
               <div>
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -309,7 +435,9 @@ export default function RegisterPage() {
               >
                 {loading
                   ? <><span className="spinner" /> Creating workspace…</>
-                  : <><Icon name="add-circle" size={16} /> Create Switch6 Workspace</>
+                  : isAdvertiser && step === 1
+                    ? <>Continue <Icon name="arrow-forward" size={16} /></>
+                    : <><Icon name="add-circle" size={16} /> Create Switch6 Workspace</>
                 }
               </button>
             </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { onReset } from './cache-registry';
 
 /**
@@ -36,4 +36,16 @@ export function useViewState<T>(key: string, initial: T): [T, (next: T | ((prev:
   }, [key]);
 
   return [value, set];
+}
+
+/**
+ * Run `fn` when `deps` change, but NOT on first mount. Use it to reset a page number when a filter changes:
+ * a plain useEffect would also fire on mount and throw away the page you were on when you come back.
+ */
+export function useOnChange(fn: () => void, deps: unknown[]) {
+  const prev = useRef(deps);
+  useEffect(() => {
+    if (prev.current.some((d, i) => !Object.is(d, deps[i]))) { prev.current = deps; fn(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
 }

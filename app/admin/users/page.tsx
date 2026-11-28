@@ -35,7 +35,7 @@ function StatusDot({ status }: { status?: string }) {
 }
 
 export default function AdminUsersPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
 
   // Tab + filters are remembered; each page of results is cached, so Back / paging back is instant.
@@ -97,7 +97,6 @@ export default function AdminUsersPage() {
         {/* Header */}
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Users</h1>
             {meta && <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{meta.total} total</p>}
           </div>
         </div>
@@ -108,7 +107,7 @@ export default function AdminUsersPage() {
             <button key={t} onClick={() => { setTab(t); setFilter(f => ({ ...f, page: 1 })); }}
               className={`flex items-center gap-1.5 px-4 h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-all capitalize ${tab === t ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
               {t === 'trash' && <Icon name="delete" size={12} />}
-              {t === 'trash' ? 'Trash' : 'Active'}
+              {t === 'trash' ? 'Deleted' : 'Active'}
             </button>
           ))}
         </div>
@@ -174,7 +173,7 @@ export default function AdminUsersPage() {
                   ))
                 ) : users.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-[color:var(--muted)]">
-                    {tab === 'trash' ? 'Trash is empty' : 'No users found'}
+                    {tab === 'trash' ? 'Nothing deleted' : 'No users found'}
                   </td></tr>
                 ) : (
                   users.map(u => (
@@ -220,7 +219,7 @@ export default function AdminUsersPage() {
                               <button onClick={() => setConfirm({ userId: u.id, name: u.name, action: 'restore' })} disabled={acting === u.id}
                                 title="Restore" aria-label="Restore"
                                 className="w-8 h-8 grid place-items-center rounded-lg border-none bg-green-500/10 text-[color:var(--green)] cursor-pointer hover:bg-green-500/20 transition-colors disabled:opacity-50">
-                                <Icon name="check" size={13} />
+                                <Icon name="restore" size={13} />
                               </button>
                               <button onClick={() => setConfirm({ userId: u.id, name: u.name, action: 'force' })} disabled={acting === u.id}
                                 title="Permanently delete" aria-label="Permanently delete"
@@ -249,7 +248,7 @@ export default function AdminUsersPage() {
                                 <Icon name="person" size={13} />
                               </button>
                               <button onClick={() => setConfirm({ userId: u.id, name: u.name, action: 'delete' })} disabled={acting === u.id}
-                                title="Move to trash" aria-label="Move to trash"
+                                title="Delete" aria-label="Delete"
                                 className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
                                 <Icon name="delete" size={13} />
                               </button>
@@ -277,13 +276,13 @@ export default function AdminUsersPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
             <div className="bg-[color:var(--surface)] rounded-2xl border border-[color:var(--border)] p-4 sm:p-6 w-full max-w-sm mx-4 shadow-2xl">
               <h3 className="text-[16px] font-semibold text-[color:var(--text)] mb-2">
-                {confirm.action === 'delete'  ? 'Move to trash?'        :
+                {confirm.action === 'delete'  ? 'Delete user?'        :
                  confirm.action === 'suspend' ? 'Suspend user?'         :
                  confirm.action === 'restore' ? 'Restore user?'         :
                                                'Permanently delete user?'}
               </h3>
               <p className="text-[13px] text-[color:var(--muted)] mb-5">
-                {confirm.action === 'delete'  ? `"${confirm.name}" will be moved to trash. You can restore them later.` :
+                {confirm.action === 'delete'  ? `"${confirm.name}" will be deleted. You can restore them from Deleted.` :
                  confirm.action === 'suspend' ? `This will suspend "${confirm.name}" and immediately revoke all active sessions.` :
                  confirm.action === 'restore' ? `"${confirm.name}" will be restored and can log in again.` :
                                                `This will permanently erase "${confirm.name}" and all their data. This cannot be undone.`}
@@ -310,7 +309,7 @@ export default function AdminUsersPage() {
                   }}
                 >
                   {acting === confirm.userId ? <span className="spinner" /> :
-                    confirm.action === 'delete'  ? 'Move to Trash'  :
+                    confirm.action === 'delete'  ? 'Delete'  :
                     confirm.action === 'suspend' ? 'Suspend'        :
                     confirm.action === 'restore' ? 'Restore'        :
                                                    'Delete Forever'}

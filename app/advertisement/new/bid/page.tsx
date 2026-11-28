@@ -6,14 +6,16 @@ import { Icon, Btn } from '@/components/ui';
 import {
   ROLES, getBidEligibleMatches, getBidBasePrice, getBidAuctionStatus, getClubs,
   type BidPeriod, type BidAuctionStatus, type Club, type MatchData,
+  AD_PERIODS,
 } from '@/lib/api';
 import { useRoleGuard } from '@/lib/auth';
 import { useQuery, ensureQuery } from '@/lib/query';
 import { useViewState } from '@/lib/view-state';
+import { BidFeeSummary } from '@/components/bid-fee-summary';
 import { useDebounced } from '@/lib/use-debounced';
 import { wizard, setWizard, PERIOD_LABEL, type BasketItem } from '@/lib/ad-wizard';
 
-const PERIODS: BidPeriod[] = ['before_match', 'halftime', 'fulltime'];
+const PERIODS: BidPeriod[] = AD_PERIODS;   // images only: before the match, either half, half-time, full-time
 const kes = (n: number) => `KES ${n.toLocaleString()}`;
 const inputCls =
   'h-11 w-full px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[14px] text-[color:var(--text)] outline-none focus:border-green-500/50 focus-visible:ring-2 focus-visible:ring-green-500/25';
@@ -25,7 +27,7 @@ const fmtDate = (m: MatchData) => {
 
 /** Step 3 (bid) — pick matches and slots, type what you'll pay. */
 export default function NewAdBid() {
-  useRoleGuard([ROLES.ADVERTISER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.ADVERTISER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
   const s = wizard.use(st => st);
 
   // Filters are remembered between visits.
@@ -44,10 +46,11 @@ export default function NewAdBid() {
   const matches: MatchData[] = eligibleQ.data ?? [];
 
   const pricesQ = useQuery('bid:base-prices', async () => {
-    const [b, h, f] = await Promise.all([getBidBasePrice('before_match'), getBidBasePrice('halftime'), getBidBasePrice('fulltime')]);
-    return { before_match: b, halftime: h, fulltime: f } as Record<BidPeriod, number>;
+    // Every period has its own starting price; in-match periods start higher because they repeat through the half.
+    const prices = await Promise.all(AD_PERIODS.map(p => getBidBasePrice(p)));
+    return Object.fromEntries(AD_PERIODS.map((p, i) => [p, prices[i]])) as Record<BidPeriod, number>;
   }, { staleTime: 10 * 60_000 });
-  const base: Record<BidPeriod, number> = pricesQ.data ?? { before_match: 0, halftime: 0, fulltime: 0 };
+  const base: Record<BidPeriod, number> = pricesQ.data ?? { before_match: 0, first_half: 0, halftime: 0, second_half: 0, fulltime: 0 };
 
   // Live price-to-beat for what's on screen.
   const [status, setStatus] = useState<Record<string, BidAuctionStatus>>({});
@@ -79,7 +82,7 @@ export default function NewAdBid() {
     setErrors(e => { const { [key]: _x, ...rest } = e; return rest; });
     const item: BasketItem = {
       key, match_id: m.id, period: p, amount,
-      label: `${m.homeTeam?.name ?? '—'} vs ${m.awayTeam?.name ?? '—'}`, date: m.date ?? null,
+      label: `${m.homeTeam?.name ?? m.home_club?.name ?? '—'} vs ${m.awayTeam?.name ?? m.away_club?.name ?? '—'}`, date: m.date ?? null,
     };
     setWizard({ basket: [...s.basket, item] });
     setAmounts(a => ({ ...a, [key]: '' }));
@@ -107,17 +110,13 @@ export default function NewAdBid() {
               </div>
               <button type="button" onClick={() => remove(b.key)} aria-label={`Remove bid for ${b.label}, ${PERIOD_LABEL[b.period]}`}
                 className="w-11 h-11 sm:w-8 sm:h-8 grid place-items-center rounded-lg border-none bg-transparent cursor-pointer hover:bg-[color:var(--surface2)]">
-                <Icon name="delete" size={15} />
+                <Icon name="close" size={15} />
               </button>
             </li>
           ))}
         </ul>
       )}
-      <div className="flex items-baseline justify-between pt-2 border-t border-[color:var(--border)]">
-        <span className="text-[13px] font-semibold text-[color:var(--text)]">Total if you win all</span>
-        <span className="text-[18px] font-semibold text-[color:var(--text)] tabular-nums">{kes(total)}</span>
-      </div>
-      <p className="text-[12px] text-[color:var(--muted)] m-0">You pay up front. Bids you lose are refunded.</p>
+      <BidFeeSummary amounts={s.basket.map(b => b.amount)} />
     </aside>
   );
 
@@ -161,7 +160,7 @@ export default function NewAdBid() {
               {matches.map(m => (
                 <li key={m.id} className="broadcast-card rounded-xl p-4 flex flex-col gap-3">
                   <div>
-                    <h3 className="text-[15px] font-semibold text-[color:var(--text)] m-0">{m.homeTeam?.name ?? '—'} vs {m.awayTeam?.name ?? '—'}</h3>
+                    <h3 className="text-[15px] font-semibold text-[color:var(--text)] m-0">{m.homeTeam?.name ?? m.home_club?.name ?? '—'} vs {m.awayTeam?.name ?? m.away_club?.name ?? '—'}</h3>
                     <p className="text-[12px] text-[color:var(--muted)] m-0 mt-0.5">{[fmtDate(m), m.stadium, m.league?.name].filter(Boolean).join(' · ')}</p>
                   </div>
                   <ul className="flex flex-col divide-y divide-[color:var(--border)] m-0 p-0 list-none">
@@ -171,7 +170,7 @@ export default function NewAdBid() {
                       const min = minimum(m.id, p);
                       const added = s.basket.find(b => b.key === key);
                       return (
-                        <li key={p} className="py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                        <li key={p} className="py-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
                           <div className="sm:flex-1 min-w-0">
                             <div className="text-[14px] font-medium text-[color:var(--text)]">{PERIOD_LABEL[p]}</div>
                             <div className="text-[12px] text-[color:var(--muted)]">
@@ -189,22 +188,28 @@ export default function NewAdBid() {
                               </div>
                             )}
                           </div>
-                          {added ? (
-                            <div className="flex items-center gap-2">
-                              <span className="text-[13px] font-medium text-[color:var(--text)]">Added · {kes(added.amount)}</span>
-                              <Btn variant="ghost" size="sm" className="!h-11 sm:!h-8" onClick={() => remove(key)}>Remove</Btn>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <input inputMode="numeric" aria-label={`Your bid for ${PERIOD_LABEL[p]}`} aria-invalid={!!errors[key]}
-                                disabled={st?.bidding_closed} placeholder={`${min.toLocaleString()}+`}
-                                value={amounts[key] ?? ''} onChange={e => setAmounts(a => ({ ...a, [key]: e.target.value.replace(/\D/g, '') }))}
-                                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(m, p); } }}
-                                className={`${inputCls} sm:!w-32`} />
-                              <Btn size="md" className="!h-11" disabled={st?.bidding_closed} onClick={() => add(m, p)}>Add bid</Btn>
-                            </div>
-                          )}
-                          {errors[key] && <p role="alert" className="text-[12px] text-[color:var(--red)] m-0 sm:basis-full">{errors[key]}</p>}
+                          {/* Fixed-width controls column: the message sits under the field, so it never reflows the row. */}
+                          <div className="flex flex-col gap-1.5 sm:w-[260px] sm:shrink-0">
+                            {added ? (
+                              <div className="flex items-center gap-2 min-h-11">
+                                <span className="text-[13px] font-medium text-[color:var(--text)]">Added · {kes(added.amount)}</span>
+                                <Btn variant="ghost" size="sm" className="!h-11 sm:!h-8" onClick={() => remove(key)}>Remove</Btn>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <input inputMode="numeric" aria-label={`Your bid for ${PERIOD_LABEL[p]}`} aria-invalid={!!errors[key]}
+                                    aria-describedby={errors[key] ? `err-${key}` : undefined}
+                                    disabled={st?.bidding_closed} placeholder={`${min.toLocaleString()}+`}
+                                    value={amounts[key] ?? ''} onChange={e => setAmounts(a => ({ ...a, [key]: e.target.value.replace(/\D/g, '') }))}
+                                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(m, p); } }}
+                                    className={`${inputCls} min-w-0 flex-1`} />
+                                  <Btn size="md" className="!h-11 shrink-0" disabled={st?.bidding_closed} onClick={() => add(m, p)}>Add bid</Btn>
+                                </div>
+                                {errors[key] && <p id={`err-${key}`} role="alert" className="text-[12px] leading-snug text-[color:var(--red)] m-0">{errors[key]}</p>}
+                              </>
+                            )}
+                          </div>
                         </li>
                       );
                     })}

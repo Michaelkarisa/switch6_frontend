@@ -66,17 +66,14 @@ export function MatchLine({ m }: { m: MatchRow }) {
 }
 
 /** Client-side back link — a plain <a> would reload the app and discard the cached data. */
+/** The page's own title already sits in the top bar, so pass `title` only when the top bar doesn't show it. */
 export function PageHeader({ title, subtitle, backHref, backLabel = 'Clubs & Leagues', children }: {
-  title: string; subtitle?: string; backHref: string; backLabel?: string; children?: React.ReactNode;
+  title?: string; subtitle?: string; backHref: string; backLabel?: string; children?: React.ReactNode;
 }) {
   return (
     <div className="flex items-end justify-between flex-wrap gap-3">
       <div className="min-w-0">
-        <Link href={backHref}
-          className="inline-flex items-center gap-1 -ml-1 pr-2 min-h-[44px] sm:min-h-[32px] text-[13px] text-[color:var(--muted)] no-underline hover:text-[color:var(--text)]">
-          <Icon name="arrow-back" size={16} />{backLabel}
-        </Link>
-        <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0 break-words">{title}</h1>
+        {title && <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0 break-words">{title}</h1>}
         {subtitle && <p className="text-[13px] text-[color:var(--muted)] mt-0.5 mb-0">{subtitle}</p>}
       </div>
       <div className="flex items-center gap-2 w-full sm:w-auto">{children}</div>

@@ -89,7 +89,7 @@ function buildCampaignsFromMatches(matches: MatchData[]): AdCampaign[] {
     const clk = Math.floor(imp * (rand(2, 8) / 100));
     return {
       id: `camp_${m.id}`, matchId: m.id,
-      matchLabel: `${m.homeTeam?.name ?? 'Home'} vs ${m.awayTeam?.name ?? 'Away'}`,
+      matchLabel: `${m.homeTeam?.name ?? m.home_club?.name ?? '—'} vs ${m.awayTeam?.name ?? m.away_club?.name ?? '—'}`,
       league: m.league.id,
       date: m.created_at?.toString()||"",
       position: adPositions[i % adPositions.length],
@@ -125,7 +125,7 @@ const fmt = (n: number) =>
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(2)}%` : '0%');
 
 export default function AdvertisementPage() {
-  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.ADVERTISER, ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
 
   // Tab is remembered across navigation.
   const [tab, setTab] = useViewState<Tab>('ads:tab', isAdvertiser() ? 'analytics' : 'campaign');
@@ -1081,6 +1081,8 @@ const PERIOD_LABEL: Record<BidPeriod, string> = {
   before_match: 'Before match',
   halftime:     'Half-time',
   fulltime:     'Full-time',
+  first_half: 'First-Half',
+  second_half: 'Second-Half'
 };
 
 /** "Closes in 42m" / "Closes in 1h 12m" from an ISO deadline string. */
@@ -1119,7 +1121,7 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
     const [b, h, f] = await Promise.all([getBidBasePrice('before_match'), getBidBasePrice('halftime'), getBidBasePrice('fulltime')]);
     return { before_match: b, halftime: h, fulltime: f } as Record<BidPeriod, number>;
   }, { staleTime: 10 * 60_000 });
-  const basePrices: Record<BidPeriod, number> = pricesQ.data ?? { before_match: 0, halftime: 0, fulltime: 0 };
+  const basePrices: Record<BidPeriod, number> = pricesQ.data??{before_match:0,first_half:0,second_half:0,halftime:0,fulltime:0};
 
   // Per-card bid amount inputs, keyed by `${matchId}:${period}`
   const [amountInputs, setAmountInputs] = useState<Record<string, string>>({});
@@ -1201,7 +1203,7 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
     }
     setBasket(prev => [...prev, {
       key, match_id: match.id, period, amount,
-      matchLabel: `${match.homeTeam?.name ?? '—'} vs ${match.awayTeam?.name ?? '—'}`,
+      matchLabel: `${match.homeTeam?.name ?? match.home_club?.name ?? '—'} vs ${match.awayTeam?.name ?? match.away_club?.name ?? '—'}`,
     }]);
     setAmountInputs(prev => ({ ...prev, [key]: '' }));
   };
@@ -1311,7 +1313,7 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
                     <Trophy size={12} /> Rank #{idx + 1} by traction
                   </div>
                   <div className="mt-1 text-[15px] font-semibold text-[var(--text)]">
-                    {m.homeTeam?.name ?? '—'} <span className="text-[var(--muted)]">vs</span> {m.awayTeam?.name ?? '—'}
+                    {m.homeTeam?.name ?? m.home_club?.name ?? '—'} <span className="text-[var(--muted)]">vs</span> {m.awayTeam?.name ?? m.away_club?.name ?? '—'}
                   </div>
                   <div className="mt-0.5 text-xs text-[var(--muted)]">
                     {m.date}{m.time ? ` · ${m.time}` : ''}{m.stadium ? ` · ${m.stadium}` : ''}
@@ -1388,7 +1390,7 @@ function BidTab({ onNotice }: { onNotice: (type: 'success' | 'error', text: stri
                 <div key={b.id} className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5">
                   <div>
                     <div className="text-sm font-medium text-[var(--text)]">
-                      {b.match?.homeTeam?.name ?? '—'} vs {b.match?.awayTeam?.name ?? '—'}
+                      {b.match?.homeTeam?.name ?? b.match?.home_club?.name ?? '—'} vs {b.match?.awayTeam?.name ?? b.match?.away_club?.name ?? '—'}
                     </div>
                     <div className="text-xs text-[var(--muted)]">
                       {PERIOD_LABEL[b.period]} · KES {b.amount.toLocaleString()}{b.slot_rank ? ` · Slot #${b.slot_rank}` : ''}

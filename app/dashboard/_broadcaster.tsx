@@ -35,7 +35,6 @@ export function BroadcasterOverview({ name }: { name: string }) {
     <div className="fluid-pad flex flex-col gap-4 pb-10">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0">Broadcast overview</h1>
           <p className="text-[13px] text-[color:var(--muted)] mt-0.5 mb-0">Welcome back, {name}. Here’s where your broadcasts stand.</p>
         </div>
         <div className="flex gap-2">

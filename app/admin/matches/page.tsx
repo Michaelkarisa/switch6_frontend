@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, patchQuery, optimistic } from '@/lib/query';
 import { useViewState } from '@/lib/view-state';
 import { withoutItem } from '@/lib/paged';
+import { TransferOwnershipModal } from '@/components/admin/transfer-ownership-modal';
 import { PageShell, Icon, StatusBadge } from '@/components/ui';
 import { Pagination } from '@/components/pagination';
 
@@ -13,13 +14,10 @@ import {
   adminGetMatches,
   adminForceDeleteMatch,
   adminSoftDeleteMatch,
-  adminReassignMatch,
-  adminGetUsers,
   adminGetTrashedMatches,
   adminRestoreMatch,
   type MatchData,
   type Paginated,
-  type AdminUserData,
   ROLES,
 } from '@/lib/api';
 
@@ -27,7 +25,7 @@ type Tab = 'active' | 'trash';
 type Filter = { status: string; author_id: string; from: string; to: string; page: number };
 
 export default function AdminMatchesPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   // Tab + filters remembered; every page of results cached.
   const [tab,    setTab]    = useViewState<Tab>('admin:matches:tab', 'active');
@@ -48,9 +46,6 @@ export default function AdminMatchesPage() {
   const loading = q.isLoading;
   const error = actionError || (q.error ? q.error.message : '');
 
-  // Broadcasters for the "reassign" picker — rarely changes, cached for a while.
-  const usersQ = useQuery('admin:users:broadcasters', () => adminGetUsers({ role: 'broadcaster', per_page: '100' }), { staleTime: 5 * 60_000 });
-  const users: AdminUserData[] = usersQ.data?.data ?? [];
 
   /** Optimistic row change: apply now, call the server, undo + show the error if it refuses. */
   const act = async (id: string, apply: () => () => void, call: () => Promise<unknown>) => {
@@ -66,13 +61,6 @@ export default function AdminMatchesPage() {
   const handleRestore      = (id: string) => act(id, () => dropRow(id), () => adminRestoreMatch(id));
   const handleForceDelete  = (id: string) => act(id, () => dropRow(id), () => adminForceDeleteMatch(id));
 
-  const handleReassign = async () => {
-    if (!reassign?.matchId || !reassign.newAuthorId) return;
-    const { matchId, newAuthorId } = reassign;
-    setReassign(null);
-    await act(matchId, () => () => {}, () => adminReassignMatch(matchId, newAuthorId));
-  };
-
   const matches = result?.data ?? [];
   const meta    = result?.meta;
 
@@ -82,7 +70,6 @@ export default function AdminMatchesPage() {
 
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">All Matches</h1>
             {meta && <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{meta.total} total</p>}
           </div>
         </div>
@@ -93,7 +80,7 @@ export default function AdminMatchesPage() {
             <button key={t} onClick={() => { setTab(t); setFilter(f => ({ ...f, page: 1 })); }}
               className={`flex items-center gap-1.5 px-4 h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-all capitalize ${tab === t ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
               {t === 'trash' && <Icon name="delete" size={12} />}
-              {t === 'trash' ? 'Trash' : 'Active'}
+              {t === 'trash' ? 'Deleted' : 'Active'}
             </button>
           ))}
         </div>
@@ -142,13 +129,13 @@ export default function AdminMatchesPage() {
                   ))
                 ) : matches.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-[color:var(--muted)]">
-                    {tab === 'trash' ? 'Trash is empty' : 'No matches found'}
+                    {tab === 'trash' ? 'Nothing deleted' : 'No matches found'}
                   </td></tr>
                 ) : matches.map((m: MatchData) => (
                   <tr key={m.id} className={`border-b border-[color:var(--border)] last:border-0 hover:bg-[color:var(--surface2)] transition-colors ${tab === 'trash' ? 'opacity-70' : ''}`}>
                     <td className="px-4 py-3">
                       <div className="font-medium text-[color:var(--text)]">
-                        {m.home_club?.name ?? '—'} vs {m.away_club?.name ?? '—'}
+                        {m.homeTeam?.name ?? m.home_club?.name ?? '—'} vs {m.awayTeam?.name ?? m.away_club?.name ?? '—'}
                       </div>
                       <div className="text-[11px] text-[color:var(--muted)] font-mono">{m.id.slice(0, 8)}…</div>
                     </td>
@@ -176,20 +163,20 @@ export default function AdminMatchesPage() {
                           <>
                             <button aria-label="Restore" title="Restore" onClick={() => setConfirm({ matchId: m.id, action: 'restore' })} disabled={acting === m.id}
                               className="w-8 h-8 grid place-items-center rounded-lg border-none bg-green-500/10 text-[color:var(--green)] cursor-pointer hover:bg-green-500/20 transition-colors disabled:opacity-50">
-                              <Icon name="check" size={13} />
+                              <Icon name="restore" size={13} />
                             </button>
-                            <button aria-label="Delete forever" title="Delete forever" onClick={() => setConfirm({ matchId: m.id, action: 'force' })} disabled={acting === m.id}
+                            <button aria-label="Delete permanently" title="Delete permanently" onClick={() => setConfirm({ matchId: m.id, action: 'force' })} disabled={acting === m.id}
                               className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
                               {acting === m.id ? <span className="spinner" /> : <Icon name="delete" size={13} />}
                             </button>
                           </>
                         ) : (
                           <>
-                            <button aria-label="Reassign author" title="Reassign author" onClick={() => setReassign({ matchId: m.id, newAuthorId: '' })}
+                            <button aria-label="Transfer ownership" title="Transfer ownership" onClick={() => setReassign({ matchId: m.id, newAuthorId: '' })}
                               className="w-8 h-8 grid place-items-center rounded-lg border-none bg-blue-500/10 text-[color:var(--blue)] cursor-pointer hover:bg-blue-500/20 transition-colors">
-                              <Icon name="person" size={13} />
+                              <Icon name="transfer" size={13} />
                             </button>
-                            <button aria-label="Move to trash" title="Move to trash" onClick={() => setConfirm({ matchId: m.id, action: 'softDelete' })} disabled={acting === m.id}
+                            <button aria-label="Delete" title="Delete" onClick={() => setConfirm({ matchId: m.id, action: 'softDelete' })} disabled={acting === m.id}
                               className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
                               {acting === m.id ? <span className="spinner" /> : <Icon name="delete" size={13} />}
                             </button>
@@ -215,12 +202,12 @@ export default function AdminMatchesPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
             <div className="bg-[color:var(--surface)] rounded-2xl border border-[color:var(--border)] p-4 sm:p-6 w-full max-w-sm mx-4 shadow-2xl">
               <h3 className="text-[16px] font-semibold text-[color:var(--text)] mb-2">
-                {confirm.action === 'softDelete' ? 'Move match to trash?' :
+                {confirm.action === 'softDelete' ? 'Delete match?' :
                  confirm.action === 'restore'    ? 'Restore match?'       :
                                                    'Delete match forever?'}
               </h3>
               <p className="text-[13px] text-[color:var(--muted)] mb-5">
-                {confirm.action === 'softDelete' ? 'The match will be moved to trash. You can restore it later.' :
+                {confirm.action === 'softDelete' ? 'The match will be deleted. You can restore it from Deleted.' :
                  confirm.action === 'restore'    ? 'The match will be restored and visible again.' :
                                                    'This permanently deletes the match, all its lineups and scorers. This cannot be undone.'}
               </p>
@@ -236,7 +223,7 @@ export default function AdminMatchesPage() {
                   className="flex-1 h-9 rounded-lg border-none text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
                   style={{ background: confirm.action === 'restore' ? 'var(--green)' : 'var(--red)' }}>
                   {acting === confirm.matchId ? <span className="spinner" /> :
-                    confirm.action === 'softDelete' ? 'Move to Trash' :
+                    confirm.action === 'softDelete' ? 'Delete' :
                     confirm.action === 'restore'    ? 'Restore'       :
                                                       'Delete Forever'}
                 </button>
@@ -245,27 +232,12 @@ export default function AdminMatchesPage() {
           </div>
         )}
 
-        {/* Reassign modal */}
-        {reassign && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-            <div className="bg-[color:var(--surface)] rounded-2xl border border-[color:var(--border)] p-4 sm:p-6 w-full max-w-sm mx-4 shadow-2xl">
-              <h3 className="text-[16px] font-semibold text-[color:var(--text)] mb-4">Reassign match author</h3>
-              <select value={reassign.newAuthorId}
-                onChange={e => setReassign(r => r ? { ...r, newAuthorId: e.target.value } : null)}
-                className="w-full h-10 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none mb-4">
-                <option value="">Select broadcaster…</option>
-                {users.map(u => <option key={u.id} value={u.id}>{u.name} — {u.email}</option>)}
-              </select>
-              <div className="flex gap-2">
-                <button onClick={() => setReassign(null)} className="flex-1 h-9 rounded-lg border border-[color:var(--border)] bg-transparent text-[13px] text-[color:var(--text)] cursor-pointer">Cancel</button>
-                <button onClick={handleReassign} disabled={!reassign.newAuthorId || acting === reassign.matchId}
-                  className="flex-1 h-9 rounded-lg border-none bg-[color:var(--green)] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50">
-                  {acting === reassign.matchId ? <span className="spinner" /> : 'Reassign'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {reassign && (() => {
+          const m = matches.find(x => x.id === reassign.matchId);
+          const label = m ? `${(m as any).homeTeam?.name ?? (m as any).home_club?.name ?? 'Home'} vs ${(m as any).awayTeam?.name ?? (m as any).away_club?.name ?? 'Away'}` : 'this match';
+          return <TransferOwnershipModal kind="match" id={reassign.matchId} name={label} currentOwnerId={(m as any)?.author_id}
+            onClose={() => setReassign(null)} onDone={() => { setReassign(null); q.refetch(); }} />;
+        })()}
       </div>
     </PageShell>
   );

@@ -51,7 +51,7 @@ function ScoreDisplay({ homeScore, awayScore, status }: {
 }
 
 export default function MatchesPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
   const can    = usePermissions();
 
@@ -81,7 +81,7 @@ export default function MatchesPage() {
   const filtered = useMemo(() => allMatches.filter(m => {
     const matchesFilter = filter === 'all' || m.status?.toLowerCase() === filter;
     const matchesSearch = !search ||
-      [m.homeTeam?.name, m.awayTeam?.name, m.league.name, m.stadium]
+      [m.homeTeam?.name ?? m.home_club?.name ?? '—', m.awayTeam?.name ?? m.away_club?.name ?? '—', m.league.name, m.stadium]
         .some(v => v?.toLowerCase().includes(search.toLowerCase()));
     return matchesFilter && matchesSearch;
   }), [allMatches, filter, search]);
@@ -93,7 +93,7 @@ export default function MatchesPage() {
   const shareToWhatsApp = (match: MatchData) => {
     const hs = match.homeTeam?.goals ?? '–';
     const as_ = match.awayTeam?.goals ?? '–';
-    const text = `🏟️ *${match.homeTeam?.name ?? 'Home'}* ${hs} – ${as_} *${match.awayTeam?.name ?? 'Away'}*\n🏆 ${match.league?.name ?? 'League'}\n📅 ${match.date}${match.time ? ` at ${match.time}` : ''}\n📍 ${match.stadium ?? ''}\n⚽ Status: ${match.status?.toUpperCase() ?? ''}\n🔗 ID: ${match.id}`;
+    const text = `🏟️ *${match.homeTeam?.name ?? match.home_club?.name ?? '—'}* ${hs} – ${as_} *${match.awayTeam?.name ?? match.away_club?.name ?? '—'}*\n🏆 ${match.league?.name ?? 'League'}\n📅 ${match.date}${match.time ? ` at ${match.time}` : ''}\n📍 ${match.stadium ?? ''}\n⚽ Status: ${match.status?.toUpperCase() ?? ''}\n🔗 ID: ${match.id}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -137,7 +137,6 @@ export default function MatchesPage() {
         {/* Header */}
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Matches</h1>
             <p className="text-[13px] text-[color:var(--muted)] mt-0.5">
               {filtered.length} match{filtered.length !== 1 ? 'es' : ''}
               {filtered.length !== allMatches.length ? ` of ${allMatches.length}` : ''}
@@ -190,11 +189,11 @@ export default function MatchesPage() {
             <div className="flex flex-col gap-2">
               {paginated.map(match => (
                 <div key={match.id} className="broadcast-card rounded-lg px-3 py-3 flex items-center gap-2 sm:px-4 sm:gap-4">
-                  <TeamBadge name={match.homeTeam?.name} />
+                  <TeamBadge name={match.homeTeam?.name ?? match.home_club?.name ?? '—'} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
                       <span className="font-medium text-[13px] text-[color:var(--text)] truncate">
-                        {match.homeTeam?.name ?? '—'} vs {match.awayTeam?.name ?? '—'}
+                        {match.homeTeam?.name ?? match.home_club?.name ?? '—'} vs {match.awayTeam?.name ?? match.away_club?.name ?? '—'}
                       </span>
                       <StatusBadge status={match.status} />
                     </div>
@@ -211,23 +210,29 @@ export default function MatchesPage() {
 
                   <div className="flex items-center gap-1 shrink-0">
                     <button onClick={() => shareToWhatsApp(match)} title="Share on WhatsApp" aria-label="Share on WhatsApp"
-                      className="w-7 h-7 grid place-items-center rounded-lg border-none bg-green-500/10 text-[color:var(--green)] cursor-pointer hover:bg-green-500/20 transition-colors sm:w-8 sm:h-8">
+                      className="tap w-7 h-7 grid place-items-center rounded-lg border-none bg-green-500/10 text-[color:var(--green)] cursor-pointer hover:bg-green-500/20 transition-colors sm:w-8 sm:h-8">
                       <Icon name="share" size={13} />
                     </button>
                     {can.manageLineups && (
                       <Link href={`/matches/${match.slug}/lineup`} title="Lineup" 
-                        className="w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
+                        className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
                         <img src={'/lineup.png'} alt='lineup' height={20} width={20} color='white'/>
                       </Link>
                     )}
                     {can.editMatch && (
                       <Link href={`/matches/${match.slug}/edit`} title="Edit match" aria-label="Edit match"
-                        className="w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
+                        className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
                         <Icon name="edit" size={13} />
                       </Link>
                     )}
+                    {match.status === 'completed' && (
+                      <Link href={`/matches/${match.slug}/replay`} title={match.has_replay ? 'Watch replay and events' : 'Match events'} aria-label={match.has_replay ? 'Watch replay and events' : 'Match events'}
+                        className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
+                        <Icon name="play" size={13} />
+                      </Link>
+                    )}
                      <Link href={`/matches/${match.slug}/analytics`} title="Match Analytics" aria-label="Match analytics"
-                        className="w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
+                        className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
                         <Icon name="analytics" size={13} />
                       </Link>
                   </div>
@@ -299,7 +304,7 @@ export default function MatchesPage() {
                           </div>
                           <div className="text-[11px] text-[color:var(--muted)] mt-0.5">
                             Shared by {share.sender?.name ?? 'a broadcaster'}
-                            {share.match && ` · from ${share.match.homeTeam?.name ?? '—'} vs ${share.match.awayTeam?.name ?? '—'}`}
+                            {share.match && ` · from ${share.match.homeTeam?.name ?? share.match.home_club?.name ?? '—'} vs ${share.match.awayTeam?.name ?? share.match.away_club?.name ?? '—'}`}
                           </div>
                           {share.status === 'imported' && (
                             <span className="inline-block mt-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-green-400">Imported</span>
@@ -326,7 +331,7 @@ export default function MatchesPage() {
                               <option value="">Choose a match…</option>
                               {targets.map(m => (
                                 <option key={m.id} value={m.id}>
-                                  {m.homeTeam?.name ?? '—'} vs {m.awayTeam?.name ?? '—'} · {m.date}
+                                  {m.homeTeam?.name ?? m.home_club?.name ?? '—'} vs {m.awayTeam?.name ?? m.away_club?.name ?? '—'} · {m.date}
                                 </option>
                               ))}
                             </select>

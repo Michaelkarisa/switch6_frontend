@@ -8,8 +8,8 @@ import { useViewState } from '@/lib/view-state';
 import { toast } from '@/lib/toast';
 import { useRoleGuard } from '@/lib/auth';
 import {
-  ROLES, getReportCatalogue, getReport, downloadReportCsv,
-  type ReportData, type ReportParams,
+  ROLES, getReportCatalogue, getReport, downloadReport,
+  type ReportData, type ReportParams, type ReportFileFormat,
 } from '@/lib/api';
 
 const PRESETS = [
@@ -31,7 +31,7 @@ const inputCls = 'h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[co
 
 /** Reports for every role. What each user can run (and see) is decided by the API. */
 export default function ReportsPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN, ROLES.BROADCASTER, ROLES.ADVERTISER]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN_CONTENT, ROLES.ADMIN, ROLES.BROADCASTER, ROLES.ADVERTISER]);
 
   const catalogueQ = useQuery('reports:catalogue', getReportCatalogue, { staleTime: 300_000 });
   const catalogue = catalogueQ.data ?? [];
@@ -45,7 +45,7 @@ export default function ReportsPage() {
   const [customFrom, setCustomFrom] = useState(ymd(daysAgo(29)));
   const [customTo, setCustomTo]     = useState(ymd(new Date()));
   const [applied, setApplied]       = useState<{ from: string; to: string } | null>(null);
-  const [exporting, setExporting]   = useState(false);
+  const [exporting, setExporting]   = useState<ReportFileFormat | null>(null);
 
   const type = catalogue.some(c => c.key === pickedType) ? pickedType : (catalogue[0]?.key ?? '');
   const current = catalogue.find(c => c.key === type);
@@ -76,12 +76,12 @@ export default function ReportsPage() {
 
   const leagues = report?.options?.leagues ?? [];
 
-  const onExport = async () => {
+  const onExport = async (format: ReportFileFormat) => {
     if (!type || !params) return;
-    setExporting(true);
-    try { await downloadReportCsv(type, params); }
+    setExporting(format);
+    try { await downloadReport(type, params, format); }
     catch (e) { toast.error(e instanceof Error ? e.message : 'Could not export the report'); }
-    finally { setExporting(false); }
+    finally { setExporting(null); }
   };
 
   return (
@@ -90,7 +90,6 @@ export default function ReportsPage() {
 
         <div>
           <div className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Trends &amp; performance</div>
-          <h1 className="mt-1 text-[26px] font-semibold leading-none tracking-[-0.04em] text-[color:var(--text)] sm:text-[32px]">Reports</h1>
           <p className="mt-2 mb-0 text-[13px] text-[color:var(--muted)]">
             Pick a report and a period to see how things are trending and how they compare with the period before.
           </p>
@@ -161,7 +160,8 @@ export default function ReportsPage() {
 
               <div className="flex gap-2 ml-auto">
                 <Btn variant="ghost" className="!h-9" loading={stale} icon={<Icon name="refresh" size={14} />} onClick={() => reportQ.refetch()}>Refresh</Btn>
-                <Btn variant="outline" className="!h-9" loading={exporting} disabled={!report} icon={<Icon name="download" size={14} />} onClick={onExport}>Export CSV</Btn>
+                <Btn variant="outline" className="!h-9" loading={exporting === 'pdf'} disabled={!report || exporting !== null} icon={<Icon name="download" size={14} />} onClick={() => onExport('pdf')}>PDF</Btn>
+                <Btn variant="outline" className="!h-9" loading={exporting === 'csv'} disabled={!report || exporting !== null} icon={<Icon name="download" size={14} />} onClick={() => onExport('csv')}>CSV</Btn>
               </div>
             </div>
 

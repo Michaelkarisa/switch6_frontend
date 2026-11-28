@@ -2,6 +2,7 @@
 
 import { useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { VettingNotice, useAdvertiserVetting } from '@/components/vetting-notice';
 import { PageShell, Icon, LinkBtn, Btn } from '@/components/ui';
 import { wizard, type WizardState } from '@/lib/ad-wizard';
 import { UserPrefs } from '@/lib/api';
@@ -11,6 +12,8 @@ export const STEP_HREF = {
   type:     '/advertisement/new/type',
   general:  '/advertisement/new/general',
   bid:      '/advertisement/new/bid',
+  league:   '/advertisement/new/league',
+  self:     '/advertisement/new/self',
   review:   '/advertisement/new/review',
 } as const;
 
@@ -25,6 +28,8 @@ export function firstIncompleteStep(s: WizardState, upTo: StepKey): string | nul
   if (upTo === 'slots') return null;
   if (s.type === 'general' && s.slots.length === 0) return STEP_HREF.general;
   if (s.type === 'bid' && s.basket.length === 0) return STEP_HREF.bid;
+  if (s.type === 'league' && s.leagueBasket.length === 0) return STEP_HREF.league;
+  if (s.type === 'self' && s.slots.length === 0) return STEP_HREF.self;
   return null;
 }
 
@@ -52,13 +57,13 @@ export function WizardShell({ step, title, subtitle, back, next, hint, wide = fa
   const steps: { key: StepKey; label: string }[] = [
     { key: 'creative', label: 'Your ad' },
     { key: 'type',     label: 'Campaign type' },
-    { key: 'slots',    label: state.type === 'bid' ? 'Your bids' : 'Slots & matches' },
+    { key: 'slots',    label: state.type === 'bid' || state.type === 'league' ? 'Your bids' : state.type === 'self' ? 'When it plays' : 'Slots & matches' },
     { key: 'review',   label: 'Review & pay' },
   ];
   const current = steps.findIndex(s => s.key === step);
 
   return (
-    <PageShell title="Create ad">
+    <PageShell title="Create ad" back={false}>
       <div className={`fluid-pad flex flex-col gap-5 pb-28 sm:pb-10 mx-auto w-full ${wide ? 'max-w-5xl' : 'max-w-2xl'}`}>
         {/* Progress */}
         <nav aria-label="Progress">
@@ -81,6 +86,8 @@ export function WizardShell({ step, title, subtitle, back, next, hint, wide = fa
             })}
           </ol>
         </nav>
+
+        <VettingNotice />
 
         <header>
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)] m-0">{title}</h1>
@@ -109,8 +116,10 @@ export function WizardShell({ step, title, subtitle, back, next, hint, wide = fa
 export function NextBtn({ href, disabled, children }: { href: string; disabled?: boolean; children: React.ReactNode }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  // An advertiser still being vetted (or rejected / suspended) can't create ads, so the wizard won't go on.
+  const { blockedReason } = useAdvertiserVetting();
   return (
-    <Btn size="lg" disabled={disabled} loading={pending} onClick={() => start(() => router.push(href))}>
+    <Btn size="lg" disabled={disabled || !!blockedReason} loading={pending} onClick={() => start(() => router.push(href))}>
       {children}
     </Btn>
   );

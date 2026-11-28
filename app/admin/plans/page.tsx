@@ -31,7 +31,7 @@ import { BoxSelect } from 'lucide-react';
 type Tab = 'plans' | 'subscriptions' | 'trash';
 
 export default function AdminPlansPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
 
   // Tab and subscriptions page are remembered; each tab's data is cached and loaded only when opened.
   const [tab, setTab] = useViewState<Tab>('admin:plans:tab', 'plans');
@@ -122,7 +122,6 @@ export default function AdminPlansPage() {
       <div className="fluid-pad flex flex-col gap-4 pb-10">
 
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Plans & Billing</h1>
           {tab === 'plans' && (
             <button onClick={() => setPlanForm({})}
               className="flex items-center gap-2 px-4 h-9 rounded-lg border-none bg-[color:var(--green)] text-white text-[13px] font-semibold cursor-pointer">
@@ -137,7 +136,7 @@ export default function AdminPlansPage() {
             <button key={t} onClick={() => setTab(t)}
               className={`flex items-center gap-1.5 px-4 h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-all capitalize ${tab === t ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
               {t === 'trash' && <Icon name="delete" size={12} />}
-              {t === 'trash' ? 'Trash' : t}
+              {t === 'trash' ? 'Deleted' : t}
             </button>
           ))}
         </div>
@@ -166,6 +165,7 @@ export default function AdminPlansPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[color:var(--muted)]">
                   <span>Max matches: {plan.max_matches ?? '∞'}</span>
+                  <span>Per match: {plan.match_price != null ? `KES ${plan.match_price.toLocaleString()}` : 'not sold'}</span>
                   <span>Max cameras: {plan.max_cameras ?? '∞'}</span>
                   <span>Ads: {plan.ads_enabled ? '✓' : '✗'}</span>
                   <span>Analytics: {plan.analytics_enabled ? '✓' : '✗'}</span>
@@ -238,7 +238,7 @@ export default function AdminPlansPage() {
                           <button onClick={() => handleRevoke(s.id)} disabled={acting === s.id}
                             title="Revoke" aria-label="Revoke subscription"
                             className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
-                            {acting === s.id ? <span className="spinner" /> : <Icon name="delete" size={13} />}
+                            {acting === s.id ? <span className="spinner" /> : <Icon name="revoke" size={13} />}
                           </button>
                         </div>
                       </td>
@@ -286,7 +286,7 @@ export default function AdminPlansPage() {
               {trashLoading ? Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="h-36 rounded-lg bg-[color:var(--surface2)] animate-pulse" />
               )) : trashedPlans.length === 0 ? (
-                <div className="col-span-3 py-10 text-center text-[color:var(--muted)] text-[13px]">Trash is empty</div>
+                <div className="col-span-3 py-10 text-center text-[color:var(--muted)] text-[13px]">Nothing deleted</div>
               ) : trashedPlans.map(plan => (
                 <div key={plan.id} className="broadcast-card rounded-lg p-4 flex flex-col gap-3 opacity-70">
                   <div className="flex items-start justify-between">
@@ -330,7 +330,8 @@ export default function AdminPlansPage() {
                 {[
                   { key: 'name',          label: 'Name',              type: 'text'   },
                   { key: 'description',   label: 'Description',       type: 'text'   },
-                  { key: 'price',         label: 'Price',             type: 'number' },
+                  { key: 'price',         label: 'Monthly price',     type: 'number' },
+                  { key: 'match_price',   label: 'Price per match',   type: 'number' },
                   { key: 'duration_days', label: 'Duration (days)',   type: 'number' },
                   { key: 'max_matches',   label: 'Max matches',       type: 'number' },
                   { key: 'max_cameras',   label: 'Max cameras',       type: 'number' },

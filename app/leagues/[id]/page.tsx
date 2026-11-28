@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { usePaged } from '@/lib/use-paged';
+import { PagedFooter } from '@/components/pagination';
 import { PageShell, EmptyState, SectionCard, Btn, Icon, StatCardSkeleton } from '@/components/ui';
 import { ROLES, UserPrefs } from '@/lib/api';
 import { mgmt, bindOwner, loadLeague } from '@/lib/management-store';
 import { useRoleGuard } from '@/lib/auth';
 import { Stat, FormPills, MatchLine, PageHeader } from '@/components/stats-ui';
+import { LeagueInsights } from '@/components/league-insights';
 
 export default function LeagueView() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const { id } = useParams<{ id: string }>();
 
   // Served from the store when already loaded — no refetch on back navigation.
@@ -43,6 +46,8 @@ export default function LeagueView() {
     summary.cancelled ? `${summary.cancelled} cancelled` : '',
   ].filter(Boolean).join(' · ');
 
+  const pagedMatches = usePaged(data?.matches ?? [], `league:${id}:matches`, 15);
+
   return (
     <PageShell title={league?.name ?? 'League'}>
       <div className="fluid-pad flex flex-col gap-4 pb-10">
@@ -56,8 +61,8 @@ export default function LeagueView() {
           </>
         ) : (
           <>
-            <PageHeader backHref="/clubs/manage" title={league.name ?? 'League'}
-              subtitle={[league.short_name, league.type].filter(Boolean).join(' · ')}>
+            <PageHeader backHref="/clubs/manage"
+              subtitle={[league.short_name, league.type, league.region, league.country].filter(Boolean).join(' · ')}>
               <Btn variant="ghost" className="!h-11 sm:!h-9" loading={refreshing} icon={<Icon name="refresh" size={14} />} onClick={refresh}>Refresh</Btn>
             </PageHeader>
 
@@ -105,10 +110,15 @@ export default function LeagueView() {
               )}
             </SectionCard>
 
+            {league.description && <p className="text-[13px] text-[color:var(--muted)] m-0 max-w-2xl">{league.description}</p>}
+
+            {data.analytics && data.sponsorship && <LeagueInsights analytics={data.analytics} sponsorship={data.sponsorship} />}
+
             <SectionCard title="Matches" subtitle={`${summary.total} in this league · most recent first`} noPad>
               {data.matches.length === 0
                 ? <div className="p-4 text-[13px] text-[color:var(--muted)]">No matches have been created under this league yet.</div>
-                : data.matches.map(m => <MatchLine key={m.id} m={m} />)}
+                : pagedMatches.rows.map(m => <MatchLine key={m.id} m={m} />)}
+              <PagedFooter paged={pagedMatches} noun="matches" />
             </SectionCard>
           </>
         )}

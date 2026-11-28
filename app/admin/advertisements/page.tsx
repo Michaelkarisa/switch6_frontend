@@ -26,7 +26,7 @@ import {
 type Tab = 'active' | 'trash';
 
 export default function AdminAdvertisementsPage() {
-  useRoleGuard([ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.SUPERADMIN, ROLES.ADMIN_FINANCE, ROLES.ADMIN]);
 
   // Tab, status filter and page are remembered; each page of results is cached.
   const [tab,    setTab]    = useViewState<Tab>('admin:ads:tab', 'active');
@@ -75,7 +75,6 @@ export default function AdminAdvertisementsPage() {
 
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[color:var(--text)]">Advertisements</h1>
             {meta && <p className="text-[13px] text-[color:var(--muted)] mt-0.5">{meta.total} total</p>}
           </div>
         </div>
@@ -86,7 +85,7 @@ export default function AdminAdvertisementsPage() {
             <button key={t} onClick={() => { setTab(t); setPage(1); setStatus(''); }}
               className={`flex items-center gap-1.5 px-4 h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-all capitalize ${tab === t ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
               {t === 'trash' && <Icon name="delete" size={12} />}
-              {t === 'trash' ? 'Trash' : 'Active'}
+              {t === 'trash' ? 'Deleted' : 'Active'}
             </button>
           ))}
         </div>
@@ -127,7 +126,7 @@ export default function AdminAdvertisementsPage() {
                   ))}</tr>
                 )) : ads.length === 0 ? (
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-[color:var(--muted)]">
-                    {tab === 'trash' ? 'Trash is empty' : 'No advertisements found'}
+                    {tab === 'trash' ? 'Nothing deleted' : 'No advertisements found'}
                   </td></tr>
                 ) : ads.map((ad: AdvertisementData) => (
                   <tr key={ad.id} className={`border-b border-[color:var(--border)] last:border-0 hover:bg-[color:var(--surface2)] transition-colors ${tab === 'trash' ? 'opacity-70' : ''}`}>
@@ -154,10 +153,10 @@ export default function AdminAdvertisementsPage() {
                           <>
                             <button onClick={() => setConfirm({ adId: ad.id, action: 'restore' })} disabled={acting === ad.id}
                               title="Restore" aria-label="Restore" className="w-8 h-8 grid place-items-center rounded-lg border-none bg-green-500/10 text-[color:var(--green)] cursor-pointer hover:bg-green-500/20 transition-colors disabled:opacity-50">
-                              <Icon name="check" size={13} />
+                              <Icon name="restore" size={13} />
                             </button>
                             <button onClick={() => setConfirm({ adId: ad.id, action: 'force' })} disabled={acting === ad.id}
-                              title="Delete forever" aria-label="Delete forever" className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
+                              title="Delete permanently" aria-label="Delete permanently" className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
                               {acting === ad.id ? <span className="spinner" /> : <Icon name="delete" size={13} />}
                             </button>
                           </>
@@ -180,7 +179,7 @@ export default function AdminAdvertisementsPage() {
                               </button>
                             )}
                             <button onClick={() => setConfirm({ adId: ad.id, action: 'delete' })} disabled={acting === ad.id}
-                              title="Move to trash" aria-label="Move to trash" className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
+                              title="Delete" aria-label="Delete" className="w-8 h-8 grid place-items-center rounded-lg border-none bg-red-500/10 text-[color:var(--red)] cursor-pointer hover:bg-red-500/20 transition-colors disabled:opacity-50">
                               {acting === ad.id ? <span className="spinner" /> : <Icon name="delete" size={13} />}
                             </button>
                           </>
@@ -204,12 +203,12 @@ export default function AdminAdvertisementsPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
             <div className="bg-[color:var(--surface)] rounded-2xl border border-[color:var(--border)] p-4 sm:p-6 w-full max-w-sm mx-4 shadow-2xl">
               <h3 className="text-[16px] font-semibold text-[color:var(--text)] mb-2">
-                {confirm.action === 'delete'  ? 'Move to trash?'            :
+                {confirm.action === 'delete'  ? 'Delete ad?'            :
                  confirm.action === 'restore' ? 'Restore advertisement?'    :
                                                'Delete advertisement forever?'}
               </h3>
               <p className="text-[13px] text-[color:var(--muted)] mb-5">
-                {confirm.action === 'delete'  ? 'This ad will be moved to trash. You can restore it later.' :
+                {confirm.action === 'delete'  ? 'This ad will be deleted. You can restore it from Deleted.' :
                  confirm.action === 'restore' ? 'The advertisement will be restored and available again.' :
                                                'This permanently deletes the advertisement and all its data. This cannot be undone.'}
               </p>
@@ -225,7 +224,7 @@ export default function AdminAdvertisementsPage() {
                   className="flex-1 h-9 rounded-lg border-none text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50"
                   style={{ background: confirm.action === 'restore' ? 'var(--green)' : 'var(--red)' }}>
                   {acting === confirm.adId ? <span className="spinner" /> :
-                    confirm.action === 'delete'  ? 'Move to Trash' :
+                    confirm.action === 'delete'  ? 'Delete' :
                     confirm.action === 'restore' ? 'Restore'       :
                                                    'Delete Forever'}
                 </button>

@@ -42,7 +42,7 @@ export function middleware(request: NextRequest) {
  console.log("Admin route access attempt. Role from cookie: ", role);
   if (ADMIN_ONLY.some(p => pathname.startsWith(p))) {
    // console.log("Admin route access attempt. Role from cookie: ", role);
-    if (role !== 'admin' && role !== 'superadmin') {
+    if (!role?.includes('admin')) {
       return NextResponse.redirect(new URL('/dashboard', request.url));
     }
   }

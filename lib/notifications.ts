@@ -1,6 +1,12 @@
-// ─── Notification System — Laravel Reverb (WebSocket) ────────────────────────
+// ─── Notifications — plain polling (no websockets) ───────────────────────────
+// A single loop runs in the background every 5 seconds and asks
+//   GET /v1/user/notifications?page=1&per_page=10
+// for the 10 latest notifications. Older ones are fetched on demand with the
+// "Load more" button (page 2, 3, ...). Critical messages (password reset, ...)
+// are also e-mailed by the backend, so nothing depends on this loop.
 'use client';
 
+import { fetchNotifications, getAuthToken, markAllNotificationsRead, markNotificationRead, type ServerNotification } from './api';
 import { invalidateQueries, qk } from './query';
 
 export type NotificationType = 'live' | 'match' | 'alert' | 'info' | 'success';
@@ -15,209 +21,156 @@ export interface AppNotification {
   matchId?: string;
 }
 
-// Shape of what Laravel broadcasts via toArray() / toBroadcast() on your
-// Notification class. Adjust field names to match your actual implementation.
-interface LaravelNotificationPayload {
-  id?: string;
-  type?: string;                    // e.g. "App\\Notifications\\MatchWentLive"
-  notification_type?: NotificationType; // optional explicit field you can add
-  title?: string;
-  message?: string;
-  match_id?: string;
-  created_at?: string;              // injected automatically by Laravel
+export interface NotificationState {
+  items: AppNotification[];
+  unread: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** Last page the user has asked for with "Load more" (page 1 is always refreshed by the poll). */
+  loadedPages: number;
 }
 
-const STORAGE_KEY = 'switch6-notifications';
-const EVENT_NAME  = 'switch6:notification';
+export const POLL_INTERVAL_MS = 5000;
+const PAGE_SIZE = 10;
+const EVENT_NAME = 'switch6:notifications';
 
-// ─── Storage ──────────────────────────────────────────────────────────────────
-export function loadNotifications(): AppNotification[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
+let state: NotificationState = { items: [], unread: 0, hasMore: false, loadingMore: false, loadedPages: 1 };
+let timer: ReturnType<typeof setInterval> | null = null;
+let subscribers = 0;
+let inFlight = false;
+
+function emit() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: state }));
+}
+function setState(patch: Partial<NotificationState>) {
+  state = { ...state, ...patch };
+  emit();
 }
 
-export function saveNotifications(notifications: AppNotification[]) {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications.slice(0, 50)));
+function resolveType(n: ServerNotification): NotificationType {
+  const k = `${n.kind} ${n.title}`.toLowerCase();
+  if (k.includes('live'))                          return 'live';
+  if (k.includes('match'))                         return 'match';
+  if (k.includes('fail') || k.includes('alert'))   return 'alert';
+  if (k.includes('success') || k.includes('payment') || k.includes('verified') || k.includes('approved')) return 'success';
+  return 'info';
 }
 
-export function markAllRead() {
-  const updated = loadNotifications().map(n => ({ ...n, read: true }));
-  saveNotifications(updated);
-  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: updated }));
-}
-
-export function markRead(id: string) {
-  const updated = loadNotifications().map(n =>
-    n.id === id ? { ...n, read: true } : n
-  );
-  saveNotifications(updated);
-  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: updated }));
-}
-
-export function clearAll() {
-  saveNotifications([]);
-  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: [] }));
-}
-
-// ─── Push a notification into the store ───────────────────────────────────────
-export function pushNotification(
-  notif: Omit<AppNotification, 'id' | 'timestamp' | 'read'>
-) {
-  const notification: AppNotification = {
-    ...notif,
-    id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: Date.now(),
-    read: false,
+function toApp(n: ServerNotification): AppNotification {
+  return {
+    id: n.id,
+    type: resolveType(n),
+    title: n.title || 'Notification',
+    message: n.message || '',
+    timestamp: n.created_at ? new Date(n.created_at).getTime() : Date.now(),
+    read: n.read,
+    matchId: n.match_id ?? undefined,
   };
-  const updated = [notification, ...loadNotifications()].slice(0, 50);
-  saveNotifications(updated);
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: updated }));
-  }
-  return notification;
 }
 
-// ─── Subscribe to live notification store changes ─────────────────────────────
-export function onNotifications(
-  cb: (notifications: AppNotification[]) => void
-): () => void {
+/** Newest first, de-duplicated by id. */
+function merge(first: AppNotification[], rest: AppNotification[]): AppNotification[] {
+  const seen = new Set<string>();
+  return [...first, ...rest]
+    .filter(n => (seen.has(n.id) ? false : (seen.add(n.id), true)))
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+// ─── Reads ────────────────────────────────────────────────────────────────────
+export function getNotificationState(): NotificationState { return state; }
+
+export function onNotifications(cb: (s: NotificationState) => void): () => void {
   if (typeof window === 'undefined') return () => {};
-  const handler = (e: Event) => cb((e as CustomEvent).detail);
+  const handler = (e: Event) => cb((e as CustomEvent<NotificationState>).detail);
   window.addEventListener(EVENT_NAME, handler);
   return () => window.removeEventListener(EVENT_NAME, handler);
 }
 
-// ─── Map Laravel FQN → our UI type ───────────────────────────────────────────
-function resolveType(payload: LaravelNotificationPayload): NotificationType {
-  // Prefer an explicit field your notification sends, e.g. 'notification_type'
-  if (payload.notification_type) return payload.notification_type;
+// ─── The poll ─────────────────────────────────────────────────────────────────
+async function pollOnce() {
+  if (inFlight || !getAuthToken()) return;
+  if (typeof document !== 'undefined' && document.hidden) return;   // don't poll a background tab
+  inFlight = true;
+  try {
+    const page = await fetchNotifications(1, PAGE_SIZE);
+    const fresh = page.items.map(toApp);
 
-  // Fall back to inspecting the FQN Laravel injects as `type`
-  const fqn = (payload.type ?? '').toLowerCase();
-  if (fqn.includes('live'))    return 'live';
-  if (fqn.includes('match'))   return 'match';
-  if (fqn.includes('alert'))   return 'alert';
-  if (fqn.includes('success')) return 'success';
-  return 'info';
-}
-
-// ─── Laravel Echo + Reverb WebSocket listener ─────────────────────────────────
-//
-// SETUP:
-//   npm install laravel-echo pusher-js
-//
-// Add to .env.local:
-//   NEXT_PUBLIC_REVERB_APP_KEY=your-key
-//   NEXT_PUBLIC_REVERB_HOST=127.0.0.1      # or your server IP
-//   NEXT_PUBLIC_REVERB_PORT=6001
-//   NEXT_PUBLIC_REVERB_SCHEME=http         # or https in production
-//
-// LARAVEL SIDE — your Notification class must implement ShouldBroadcast:
-//
-//   use Illuminate\Notifications\Notification;
-//   use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-//
-//   class MatchWentLive extends Notification implements ShouldBroadcast
-//   {
-//       public function via($notifiable): array
-//       {
-//           return ['broadcast', 'database'];
-//       }
-//
-//       public function toBroadcast($notifiable): array   // or toArray()
-//       {
-//           return [
-//               'title'             => 'Match is LIVE!',
-//               'message'           => "{$this->match->home} vs {$this->match->away} kicked off.",
-//               'notification_type' => 'live',
-//               'match_id'          => $this->match->id,
-//           ];
-//       }
-//   }
-//
-// The private channel is automatically  App.Models.User.{id}
-// as long as your broadcastOn() returns:
-//   new PrivateChannel("App.Models.User.{$this->notifiable->id}")
-// (Laravel does this by default for User model notifications.)
-
-let _echoCleanup: (() => void) | null = null;
-
-export async function startReverbListener(userId: string): Promise<() => void> {
-  if (typeof window === 'undefined' || !userId) return () => {};
-
-  // Tear down any existing connection first (e.g. on hot-reload)
-  if (_echoCleanup) { _echoCleanup(); _echoCleanup = null; }
-
-  // Lazy-load browser-only packages — safe with Next.js 'use client' pages
-  const [{ default: Echo }, { default: Pusher }] = await Promise.all([
-    import('laravel-echo'),
-    import('pusher-js'),
-  ]);
-
-  // Echo requires Pusher on window
-  (window as unknown as Record<string, unknown>).Pusher = Pusher;
-
-  const echo = new Echo({
-    broadcaster      : 'reverb',
-    key              : process.env.NEXT_PUBLIC_REVERB_APP_KEY  ?? '',
-    wsHost           : process.env.NEXT_PUBLIC_REVERB_HOST     ?? window.location.hostname,
-    wsPort           : Number(process.env.NEXT_PUBLIC_REVERB_PORT  ?? 6001),
-    wssPort          : Number(process.env.NEXT_PUBLIC_REVERB_PORT  ?? 6001),
-    forceTLS         : (process.env.NEXT_PUBLIC_REVERB_SCHEME  ?? 'http') === 'https',
-    enabledTransports: ['ws', 'wss'],
-
-    // Laravel's broadcasting auth endpoint (default). Update if using a custom
-    // route or API prefix, e.g. '/api/broadcasting/auth'.
-    authEndpoint: '/broadcasting/auth',
-
-    auth: {
-      headers: {
-        // Sanctum API token auth for broadcasting — reads the same token used by apiFetch
-        Authorization: `Bearer ${localStorage.getItem('switch6-token') ?? ''}`,
-        Accept: 'application/json',
-      },
-    },
-  });
-
-  // Subscribe to the private user notification channel.
-  // Laravel routes all notifiable broadcasts here automatically.
-  echo
-    .private(`App.Models.User.${userId}`)
-    .notification((payload: LaravelNotificationPayload) => {
-      console.log('[Reverb] notification received:', payload);
-
-      // Server pushed something: anything cached about matches / revenue may now be out of date.
-      invalidateQueries('matches');
-      invalidateQueries('revenue');
-      invalidateQueries('dashboard');
-      if (payload.match_id) {
-        invalidateQueries(qk.match(String(payload.match_id)));
-        invalidateQueries(qk.matchAnalytics(String(payload.match_id)));
-      }
-
-      pushNotification({
-        type   : resolveType(payload),
-        title  : payload.title   ?? 'New notification',
-        message: payload.message ?? '',
-        matchId: payload.match_id,
-      });
+    // Something new arrived → anything cached about matches / revenue may be stale.
+    const known = new Set(state.items.map(i => i.id));
+    const arrived = state.items.length > 0 ? fresh.filter(n => !known.has(n.id)) : [];
+    arrived.forEach(n => {
+      if (n.matchId) { invalidateQueries(qk.match(n.matchId)); invalidateQueries(qk.matchAnalytics(n.matchId)); }
     });
+    if (arrived.length) { invalidateQueries('matches'); invalidateQueries('dashboard'); invalidateQueries('revenue'); }
 
-  const cleanup = () => {
-    echo.leave(`App.Models.User.${userId}`);
-    echo.disconnect();
-    _echoCleanup = null;
-  };
-
-  _echoCleanup = cleanup;
-  return cleanup;
+    // Keep older pages the user already pulled in; page 1 is replaced by the fresh copy.
+    const firstIds = new Set(fresh.map(n => n.id));
+    const older = state.items.filter(n => !firstIds.has(n.id) && state.loadedPages > 1);
+    setState({
+      items: merge(fresh, older),
+      unread: page.unread,
+      hasMore: state.loadedPages > 1 ? state.hasMore : page.hasMore,
+    });
+  } catch {
+    /* network blip: try again on the next tick */
+  } finally {
+    inFlight = false;
+  }
 }
 
-// Call on logout / unmount if you don't have the cleanup reference
-export function stopReverbListener() {
-  if (_echoCleanup) { _echoCleanup(); _echoCleanup = null; }
+/** Start the background loop. Every caller gets a stop function; the loop stops with the last one. */
+export function startNotificationPolling(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  subscribers += 1;
+  if (!timer) {
+    void pollOnce();
+    timer = setInterval(() => { void pollOnce(); }, POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+  }
+  return () => {
+    subscribers = Math.max(0, subscribers - 1);
+    if (subscribers === 0) stopNotificationPolling();
+  };
+}
+
+function onVisible() { if (!document.hidden) void pollOnce(); }
+
+export function stopNotificationPolling() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+  subscribers = 0;
+  state = { items: [], unread: 0, hasMore: false, loadingMore: false, loadedPages: 1 };
+  emit();
+}
+
+// ─── "Load more" ─────────────────────────────────────────────────────────────
+export async function loadMoreNotifications() {
+  if (state.loadingMore || !state.hasMore) return;
+  setState({ loadingMore: true });
+  try {
+    const next = state.loadedPages + 1;
+    const page = await fetchNotifications(next, PAGE_SIZE);
+    setState({
+      items: merge(state.items, page.items.map(toApp)),
+      loadedPages: next,
+      hasMore: page.hasMore,
+      unread: page.unread,
+      loadingMore: false,
+    });
+  } catch {
+    setState({ loadingMore: false });
+  }
+}
+
+// ─── Actions (optimistic, then tell the server) ──────────────────────────────
+export async function markRead(id: string) {
+  const target = state.items.find(n => n.id === id);
+  if (!target || target.read) return;
+  setState({ items: state.items.map(n => (n.id === id ? { ...n, read: true } : n)), unread: Math.max(0, state.unread - 1) });
+  try { await markNotificationRead(id); } catch { void pollOnce(); }
+}
+
+export async function markAllRead() {
+  setState({ items: state.items.map(n => ({ ...n, read: true })), unread: 0 });
+  try { await markAllNotificationsRead(); } catch { void pollOnce(); }
 }

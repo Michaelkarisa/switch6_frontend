@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Radio, Shield, Lock, Eye, Database, Globe, Cookie, UserCheck, Mail, AlertCircle, RefreshCw, FileText, MessageSquare,Scale } from 'lucide-react';
 import { PageShell } from '@/components/ui';
+import { DownloadPdfButton } from '@/components/download-pdf-button';
 
 const EFFECTIVE_DATE = 'May 2025';
 
@@ -404,10 +405,10 @@ export default function PrivacyPolicyPage() {
                   </div>
                   <span className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Switch6 Broadcast Studio</span>
                 </div>
-                <h1 className="text-[26px] font-semibold tracking-[-0.03em] text-[color:var(--text)] sm:text-[30px]">Privacy Policy</h1>
                 <p className="mt-1 text-[13px] text-[color:var(--muted)]">Effective date: {EFFECTIVE_DATE}</p>
               </div>
               <div className="flex flex-col gap-1.5 items-end shrink-0">
+                <DownloadPdfButton fileName="Switch6-Privacy-Policy" />
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-blue-500/30 bg-blue-500/10 text-[color:var(--blue)]">
                   <Lock size={12} /> Your data, protected
                 </span>

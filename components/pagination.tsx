@@ -37,3 +37,13 @@ export function Pagination({ children, onPrev, onNext, prevDisabled, nextDisable
     </div>
   );
 }
+
+/** Footer for a usePaged() list. Renders nothing when everything fits on one page. */
+export function PagedFooter({ paged, noun }: { paged: { page: number; pages: number; total: number; prev: () => void; next: () => void }; noun: string }) {
+  if (paged.pages <= 1) return null;
+  return (
+    <Pagination onPrev={paged.prev} onNext={paged.next} prevDisabled={paged.page <= 1} nextDisabled={paged.page >= paged.pages}>
+      Page {paged.page} of {paged.pages} · {paged.total} {noun}
+    </Pagination>
+  );
+}

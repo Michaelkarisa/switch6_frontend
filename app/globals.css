@@ -171,11 +171,21 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/* Only the content area scrolls. The window itself never does, so the sidebar and top bar stay put
+   and a scroll that reaches the end of a section can't "chain" into the page. */
+html, body { overscroll-behavior: none; }
+
 /* ─── Print styles ─────────────────────────────────────────────── */
 @media print {
+  /* The app shell is a fixed-height, inner-scrolling layout; let the whole document flow onto pages. */
+  html, body, .app-shell, .app-workspace, main, .h-screen { height: auto !important; overflow: visible !important; }
+  .app-shell { display: block !important; }
   .app-shell-root { height: auto; overflow: visible; }
-  header, nav, aside, .sidebar, [data-sidebar] { display: none !important; }
-  .broadcast-card { border: 1px solid #ccc; }
+  header, nav, aside, .sidebar, [data-sidebar], .no-print { display: none !important; }
+  :root, [data-theme] { --app-bg: #fff; --surface: #fff; --surface2: #f5f5f5; --text: #111; --text2: #222; --muted: #444; --faint: #666; --border: #ccc; }
+  body { background: #fff !important; }
+  .broadcast-card { border: 1px solid #ccc; box-shadow: none; break-inside: avoid; }
+  a { text-decoration: none; }
 }
 
 /* ─── Reduced motion ────────────────────────────────────────────── */
@@ -185,4 +195,30 @@ a:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ═══ TOUCH / PHONE ═════════════════════════════════════════════ */
+/* No 300ms tap delay and no accidental double-tap zoom on controls. */
+button, a, [role="button"], [role="tab"], input, select, textarea, label { touch-action: manipulation; }
+
+/* iOS Safari zooms the whole page when you focus a field smaller than 16px. Keep fields at 16px on phones. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea { font-size: 16px !important; }
+}
+
+/* A 28-36px icon button stays that size, but its tappable area grows to 44px on touch screens. */
+.tap { position: relative; }
+@media (pointer: coarse) {
+  .tap::after { content: ""; position: absolute; inset: -8px; }
+}
+
+/* Tab bars scroll sideways instead of wrapping or overflowing on a narrow screen. */
+[role="tablist"] { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+[role="tablist"]::-webkit-scrollbar { display: none; }
+[role="tablist"] > * { flex-shrink: 0; }
+
+/* Long names and numbers must never push the page sideways. */
+@media (max-width: 767px) {
+  h1, h2, h3, p, td, th, li { overflow-wrap: anywhere; }
+  .broadcast-card { max-width: 100%; }
 }

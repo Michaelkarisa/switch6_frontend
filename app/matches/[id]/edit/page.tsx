@@ -5,6 +5,7 @@ import { PageShell } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
 import { UserPrefs, getMatchById, updateMatch, type UpdateMatchPayload, type MatchData, ROLES } from '@/lib/api';
 import { useQuery, qk, patchQuery, combineUndo, optimistic } from '@/lib/query';
+import { ScorersCard } from '@/components/scorers-card';
 
 const SH = 'animate-shimmer bg-[length:200%_100%] bg-gradient-to-r from-black/[0.03] via-black/[0.07] to-black/[0.03] rounded-md shrink-0';
 const STATUSES = ['upcoming', 'scheduled', 'live', 'finished'];
@@ -12,7 +13,7 @@ const fieldCls = 'w-full h-11 px-3.5 rounded-lg border border-[color:var(--borde
 const labelCls = 'block mb-1.5 text-[12px] font-medium tracking-[.03em] text-[color:var(--muted)]';
 
 export default function EditMatchPage() {
-  useRoleGuard([ROLES.BROADCASTER, ROLES.ADMIN, ROLES.SUPERADMIN]);
+  useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
 
   const params  = useParams();
   const router  = useRouter();
@@ -26,8 +27,6 @@ export default function EditMatchPage() {
   const [venue,     setVenue]     = useState('');
   const [date,      setDate]      = useState('');
   const [time,      setTime]      = useState('');
-  const [homeGoals, setHomeGoals] = useState(0);
-  const [awayGoals, setAwayGoals] = useState(0);
   const [saveError, setError]     = useState('');
   const fetchError = q.error && !q.data ? q.error.message : '';
   const error = saveError || fetchError;
@@ -43,20 +42,17 @@ export default function EditMatchPage() {
     setVenue(m.stadium || '');
     if (m.date) setDate(m.date.split('T')[0] || m.date);
     if (m.time) setTime(m.time);
-    setHomeGoals(m.homeTeam?.goals ?? 0);
-    setAwayGoals(m.awayTeam?.goals ?? 0);
   }, [q.data, matchId]);
 
   const handleSave = async () => {
     setSaving(true); setError('');
-    const payload: UpdateMatchPayload = { status: status as MatchData['status'], venue, date, time, home_score: homeGoals, away_score: awayGoals };
+    const payload: UpdateMatchPayload = { status: status as MatchData['status'], venue, date, time };
     const uid = UserPrefs.get()?.id;
 
     // Optimistic: this match's cache and the matches list update immediately (so the list is already
     // right when you return to it); both revert if the server refuses. The error shows here, form intact.
     const patch = (m: MatchData): MatchData => ({
       ...m, status: payload.status as MatchData['status'], stadium: venue, date, time,
-      homeTeam: { ...m.homeTeam, goals: homeGoals }, awayTeam: { ...m.awayTeam, goals: awayGoals },
     });
     const r = await optimistic({
       apply: () => combineUndo(
@@ -73,7 +69,7 @@ export default function EditMatchPage() {
   };
 
   if (loading) return (
-    <PageShell title="Edit Match">
+    <PageShell title="Edit match">
       <div className="w-full max-w-[600px] px-4 py-6 pb-10 flex flex-col gap-5 sm:px-6">
         <div className="flex flex-col gap-2">
           <div className={`${SH} h-6 w-40`} /><div className={`${SH} h-3.5 w-56`} />
@@ -89,13 +85,12 @@ export default function EditMatchPage() {
   );
 
   return (
-    <PageShell title="Edit Match">
+    <PageShell title="Edit match">
       {/* max-w ensures it stays readable on desktop, px-4 for mobile breathing room */}
       <div className="w-full max-w-[600px] px-4 py-4 pb-10 sm:px-6 sm:py-6">
 
         <div className="mb-5">
-          <h1 className="text-[20px] font-semibold text-[color:var(--text)] tracking-tight mb-1 sm:text-[22px]">Edit Match</h1>
-          {match && <p className="text-sm text-[color:var(--muted)]">{match.homeTeam?.name} vs {match.awayTeam?.name}</p>}
+          {match && <p className="text-sm text-[color:var(--muted)]">{match.homeTeam?.name ?? match.home_club?.name ?? '—'} vs {match.awayTeam?.name ?? match.away_club?.name ?? '—'}</p>}
         </div>
 
         {error   && <div className="px-4 py-3 rounded-lg border border-red-500/20 bg-red-500/[.08] text-[color:var(--red)] text-sm mb-4">{error}</div>}
@@ -126,24 +121,14 @@ export default function EditMatchPage() {
           </div>
         </div>
 
-        <div className="broadcast-card rounded-lg p-4 mb-4 sm:p-6 sm:mb-5">
-          <h2 className="text-[15px] font-semibold text-[color:var(--text)] tracking-tight mb-4 sm:mb-5">Score</h2>
-          <div className="flex items-center gap-3 sm:gap-5">
-            <div className="flex-1 text-center">
-              <div className="text-[13px] font-medium text-[color:var(--muted)] mb-2 truncate">{match?.homeTeam?.name || 'Home'}</div>
-              <input type="number" min={0} value={homeGoals}
-                onChange={e => setHomeGoals(parseInt(e.target.value) || 0)}
-                className="w-full h-14 text-center text-[24px] font-semibold font-mono text-[color:var(--text)] rounded-lg border border-[color:var(--border)] bg-[color:var(--field-bg)] outline-none focus:border-[color:var(--green)]/60 transition-colors sm:text-[26px]" />
-            </div>
-            <div className="text-[22px] font-semibold text-[color:var(--muted)] mt-6 sm:text-[26px]">–</div>
-            <div className="flex-1 text-center">
-              <div className="text-[13px] font-medium text-[color:var(--muted)] mb-2 truncate">{match?.awayTeam?.name || 'Away'}</div>
-              <input type="number" min={0} value={awayGoals}
-                onChange={e => setAwayGoals(parseInt(e.target.value) || 0)}
-                className="w-full h-14 text-center text-[24px] font-semibold font-mono text-[color:var(--text)] rounded-lg border border-[color:var(--border)] bg-[color:var(--field-bg)] outline-none focus:border-[color:var(--green)]/60 transition-colors sm:text-[26px]" />
-            </div>
-          </div>
-        </div>
+        {match && (
+          <ScorersCard
+            matchId={match.id}
+            home={{ id: match.homeTeam?.id ?? match.home_club?.id, name: match.homeTeam?.name ?? match.home_club?.name ?? '—' }}
+            away={{ id: match.awayTeam?.id ?? match.away_club?.id, name: match.awayTeam?.name ?? match.away_club?.name ?? '—' }}
+            onChanged={() => q.refetch()}
+          />
+        )}
 
         {/* Action buttons: full-width stacked on mobile, right-aligned on sm */}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
