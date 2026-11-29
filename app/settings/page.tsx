@@ -5,6 +5,7 @@ import { PageShell, Icon } from '@/components/ui';
 import { useRoleGuard, getRoleLabel, getRoleColor } from '@/lib/auth';
 import { UserPrefs, changePassword, getUserRole, ROLES, getUserSettings, updateUserSettings, updateUserProfile, type UserSettings } from '@/lib/api';
 import { useTheme } from '@/lib/ThemeContext';
+import { PasswordInput } from '@/components/password-input';
 
 type Prefs = UserSettings;
 
@@ -158,8 +159,11 @@ function Field({ label, value, onChange, type = 'text' }: { label: string; value
   return (
     <div className="flex flex-col gap-1.5 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <span className="text-[13px] text-[color:var(--text)] sm:min-w-[120px] sm:text-[14px]">{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)}
-        className="h-9 w-full rounded-md border border-[color:var(--border)] bg-[color:var(--field-bg)] px-2.5 text-[14px] text-[color:var(--text)] sm:max-w-[320px]" />
+      {type === 'password'
+        ? <div className="w-full sm:max-w-[320px]"><PasswordInput value={value} onChange={onChange} autoComplete="new-password"
+            className="h-9 w-full rounded-md border border-[color:var(--border)] bg-[color:var(--field-bg)] pl-2.5 text-[14px] text-[color:var(--text)]" /></div>
+        : <input type={type} value={value} onChange={(e) => onChange(e.target.value)}
+            className="h-9 w-full rounded-md border border-[color:var(--border)] bg-[color:var(--field-bg)] px-2.5 text-[14px] text-[color:var(--text)] sm:max-w-[320px]" />}
     </div>
   );
 }

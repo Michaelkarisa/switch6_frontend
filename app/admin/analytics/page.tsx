@@ -692,7 +692,7 @@ function AdCharts({ data, loading }: { data: AdminAdPerformanceData | null; load
           Top ads by completions
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-[13px]">
+          <table data-keep="4,7" className="w-full text-[13px]">
             <thead>
               <tr className="border-b border-[color:var(--border)]">
                 {['Title', 'Type', 'Status', 'Impressions', 'Plays', 'Completions', 'Comp%'].map(h => (
@@ -1151,7 +1151,7 @@ export default function AdminAnalyticsPage() {
                 : (
                   <>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-[13px]">
+                      <table data-keep="4,7" className="w-full text-[13px]">
                         <thead>
                           <tr className="border-b border-[color:var(--border)]">
                             {['User', 'Action', 'Module', 'Status', 'Description', 'IP', 'Date'].map(h => (

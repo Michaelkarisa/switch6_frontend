@@ -16,6 +16,9 @@ export interface MatchData {
   views:    number;
   has_replay?: boolean;       // a completed match with an HLS recording
   is_league_fixture?: boolean; // the league manager's official match (not streamed)
+  flagged?: boolean;          // flagged for misconduct: earns no ad revenue
+  flagged_at?: string | null;
+  flag_reason?: string | null;
   league_match_id?: string | null; // the fixture this broadcaster match belongs to
   camera:     number;
   type:       string;

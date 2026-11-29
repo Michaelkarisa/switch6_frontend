@@ -142,7 +142,7 @@ export default function AdminPaymentsPage() {
 
         <div className="broadcast-card rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
+            <table data-keep="5" className="w-full text-[13px]">
               <thead>
                 <tr className="border-b border-[color:var(--border)]">
                   {COLS.map((h, i) => (

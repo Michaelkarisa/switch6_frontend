@@ -111,7 +111,7 @@ export default function AdminAdvertisementsPage() {
 
         <div className="broadcast-card rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
+            <table data-keep="3" className="w-full text-[13px]">
               <thead>
                 <tr className="border-b border-[color:var(--border)]">
                   {['Title','Type','Status','Period','End date','Events','Actions'].map(h => (

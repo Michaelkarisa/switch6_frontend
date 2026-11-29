@@ -161,7 +161,7 @@ export default function MatchesPage() {
           <div className="relative flex items-center">
             <span className="absolute left-3 text-[color:var(--faint)]"><Icon name="search" size={14} /></span>
             <input value={search} onChange={e => changeSearch(e.target.value)}
-              placeholder="Search matches…"
+              placeholder="Search home or away team…"
               className="h-9 w-full pl-9 pr-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none sm:w-56" />
           </div>
           {/* Filter pills: scrollable row on mobile */}
@@ -196,6 +196,9 @@ export default function MatchesPage() {
                         {match.homeTeam?.name ?? match.home_club?.name ?? '—'} vs {match.awayTeam?.name ?? match.away_club?.name ?? '—'}
                       </span>
                       <StatusBadge status={match.status} />
+                      {match.flagged && (
+                        <span title="Flagged for misconduct. This match earns no ad revenue." className="px-2 py-px rounded-full text-[10px] font-bold uppercase border border-red-500/30 bg-red-500/10 text-[color:var(--red)]">Flagged</span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[color:var(--muted)] truncate">
                       {match.league.name} · {match.date}{match.time ? ` · ${match.time}` : ''}

@@ -154,7 +154,7 @@ export default function AdminUsersPage() {
         {/* Table */}
         <div className="broadcast-card rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
+            <table data-keep="3" className="w-full text-[13px]">
               <thead>
                 <tr className="border-b border-[color:var(--border)]">
                   {['User', 'Role', 'Status', 'Matches', 'Subscriptions', 'Joined', 'Actions'].map(h => (

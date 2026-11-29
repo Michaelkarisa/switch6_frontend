@@ -40,7 +40,6 @@ const sections: Section[] = [
           {[
             ['Broadcasters', 'Match creation, squad management, lineup building, live stream status monitoring, and overlay control.'],
             ['Advertisers', 'Upload and schedule video or image advertisement creatives, select broadcast slots, manage campaigns, and view analytics.'],
-            ['Administrators', 'Full platform oversight including user management, subscription billing, revenue reporting, audit logs, and system health monitoring.'],
           ].map(([role, desc]) => (
             <li key={role} className="flex gap-3">
               <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-[color:var(--green)] shrink-0 mt-[7px]" />
@@ -95,11 +94,6 @@ const sections: Section[] = [
               role: 'Advertiser',
               color: 'var(--gold)',
               items: ['Upload ad creatives (video/image)', 'Select match slots and positions', 'Make payments via M-Pesa', 'View campaign impressions and reach'],
-            },
-            {
-              role: 'Admin',
-              color: 'var(--blue)',
-              items: ['Manage all users and subscriptions', 'Access revenue and audit data', 'Impersonate users for support', 'Configure system settings'],
             },
           ].map(({ role, color, items }) => (
             <div key={role} className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] p-3.5">
@@ -398,7 +392,7 @@ export default function TermsPage() {
             <ul className="space-y-1.5">
               {[
                 'You must be 18+ and agree to these terms to use Switch6.',
-                'Three roles exist: Broadcaster, Advertiser, Admin — each with defined permissions.',
+                'Two account types are open to the public: Broadcaster and Advertiser, each with defined permissions. Administrator accounts are reserved for Switch6 staff.',
                 'Payments are in KES via M-Pesa; subscriptions auto-renew; ad payments are non-refundable once activated.',
                 'You own your uploaded content but grant Switch6 licence to process it to provide the Service.',
                 'Prohibited conduct includes hacking, impersonation, and match-fixing-related activity.',

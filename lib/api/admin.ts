@@ -664,3 +664,11 @@ const OWN_PATH: Record<OwnableKind, string> = { club: 'clubs', league: 'leagues'
 export async function adminTransferOwnership(kind: OwnableKind, id: string, authorId: string, reason: string): Promise<void> {
   await apiFetch(`${A}/${OWN_PATH[kind]}/${id}/transfer-ownership`, { method: 'PATCH', body: JSON.stringify({ author_id: authorId, reason }) }, true);
 }
+
+// Misconduct flag (content admin): a flagged match earns its broadcaster no ad revenue.
+export async function adminFlagMatch(matchId: string, reason: string): Promise<void> {
+  await apiFetch(`${A}/matches/${matchId}/flag`, { method: 'POST', body: JSON.stringify({ reason }) }, true);
+}
+export async function adminClearMatchFlag(matchId: string, note: string): Promise<void> {
+  await apiFetch(`${A}/matches/${matchId}/flag`, { method: 'DELETE', body: JSON.stringify({ note }) }, true);
+}

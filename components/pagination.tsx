@@ -18,6 +18,9 @@ export function Pagination({ children, onPrev, onNext, prevDisabled, nextDisable
 }) {
   const [last, setLast] = useState<'prev' | 'next' | null>(null);
 
+  // One page only (Prev and Next are both disabled): no buttons and no "Page 1 of 1".
+  if (prevDisabled && nextDisabled) return null;
+
   return (
     <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-3 border-t border-[color:var(--border)]">
       <span className="text-[12px] text-[color:var(--muted)]" aria-live="polite">{children}</span>

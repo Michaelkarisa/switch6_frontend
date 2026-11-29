@@ -43,7 +43,9 @@ export default function RevenuePage() {
     return Array.from(groups.entries());
   }, [summary]);
 
-  const platformTotal = (summary?.total_gross ?? 0) - (summary?.total_earned ?? 0);
+  const withheldTotal = summary?.total_withheld ?? 0;
+  // The platform's own share: what is neither yours nor withheld.
+  const platformTotal = (summary?.total_gross ?? 0) - (summary?.total_earned ?? 0) - withheldTotal;
 
   const pagedMatches = usePaged(byMatch, 'revenue:matches', 8);
 
@@ -100,6 +102,7 @@ export default function RevenuePage() {
                     {fmtKes(summary?.total_earned ?? 0)}
                   </div>
                   <div className="mt-1 text-xs text-[color:var(--muted)]">What you're expected to be paid</div>
+                  {withheldTotal > 0 && <div className="mt-1 text-xs text-[color:var(--red)]">{fmtKes(withheldTotal)} withheld on flagged matches</div>}
                 </div>
               </div>
 
@@ -132,6 +135,7 @@ export default function RevenuePage() {
                   const match = rows[0].match;
                   const matchGross = rows.reduce((s, r) => s + r.gross_amount, 0);
                   const matchEarned = rows.reduce((s, r) => s + r.broadcaster_amount, 0);
+                  const matchWithheld = rows.reduce((s, r) => s + (r.withheld_amount ?? 0), 0);
                   return (
                     <div key={matchId} className="broadcast-card rounded-lg p-4">
                       <div className="flex items-start justify-between gap-2">
@@ -144,8 +148,15 @@ export default function RevenuePage() {
                         <div className="text-right shrink-0">
                           <div className="font-mono text-[15px] font-semibold text-[color:var(--green)]">{fmtKes(matchEarned)}</div>
                           <div className="text-[11px] text-[color:var(--muted)]">of {fmtKes(matchGross)} total</div>
+                          {matchWithheld > 0 && <div className="text-[11px] text-[color:var(--red)]">{fmtKes(matchWithheld)} withheld</div>}
                         </div>
                       </div>
+
+                      {matchWithheld > 0 && (
+                        <p className="mt-2 mb-0 text-[12px] text-[color:var(--red)]">
+                          This match was flagged for misconduct, so it earns no ad revenue. The {fmtKes(matchWithheld)} you would have earned is withheld. Ask support if you think this is a mistake.
+                        </p>
+                      )}
 
                       <div className="mt-3 grid gap-2 sm:grid-cols-3">
                         {rows.map(row => (

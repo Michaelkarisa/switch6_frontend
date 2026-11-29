@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { PageShell, EmptyState, SectionCard, Btn, Icon } from '@/components/ui';
+import { PasswordInput } from '@/components/password-input';
 import { Modal, Field, ErrorLine } from '@/components/club-modals';
 import {
   ROLES, UserPrefs, adminGetAdmins, adminGetAdminRoles, adminCreateAdmin, adminUpdateAdmin, adminSuspendAdmin,
@@ -182,7 +183,7 @@ function AdminForm({ title, roles, initial, onSubmit, onClose }: {
           </label>
         ))}
       </fieldset>
-      {!initial && <Field label="Password" hint="leave blank to generate one"><input type="password" autoComplete="new-password" className={inputCls} value={v.password} onChange={e => set('password', e.target.value)} /></Field>}
+      {!initial && <Field label="Password" hint="leave blank to generate one"><PasswordInput autoComplete="new-password" className={inputCls} value={v.password} onChange={val => set('password', val)} /></Field>}
       <ErrorLine msg={error} />
       <div className="flex justify-end gap-2 pt-1">
         <Btn variant="ghost" className="!h-11 sm:!h-9" onClick={onClose}>Cancel</Btn>

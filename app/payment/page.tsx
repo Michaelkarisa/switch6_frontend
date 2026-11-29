@@ -648,7 +648,7 @@ function PaymentPageInner() {
             ) : (
               <div className="broadcast-card rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table data-keep="5" className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-[color:var(--border)] text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)]">
                         {['Amount', 'Method', 'Type','Reference', 'Status', 'Date', 'Actions'].map(h => (

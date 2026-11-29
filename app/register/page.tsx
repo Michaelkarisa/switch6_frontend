@@ -319,7 +319,7 @@ export default function RegisterPage() {
                     type={showPass ? 'text' : 'password'} value={password}
                     onChange={e => setPassword(e.target.value)}
                     placeholder="Create secure password"
-                    className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] pl-11 pr-12 font-sans"
+                    className="own-reveal w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] pl-11 pr-12 font-sans"
                   />
                   <button type="button" onClick={() => setShowPass(p => !p)}
                     className="absolute right-3 w-[30px] h-[30px] grid place-items-center rounded-lg text-[var(--faint)] bg-transparent border-none cursor-pointer">

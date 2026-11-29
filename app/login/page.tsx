@@ -156,7 +156,7 @@ export default function LoginPage() {
                     onChange={e => setPassword(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleLogin()}
                     placeholder="••••••••"
-                    className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] pl-11 pr-12 font-sans" />
+                    className="own-reveal w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] pl-11 pr-12 font-sans" />
                   <button type="button" onClick={() => setShowPass(p => !p)}
                     className="absolute right-3 w-[30px] h-[30px] grid place-items-center rounded-lg text-[var(--faint)] bg-transparent border-none cursor-pointer">
                     <Icon name={showPass ? 'eye-off' : 'eye'} size={16} />
@@ -210,11 +210,10 @@ export default function LoginPage() {
               One platform, two roles. Broadcasters manage match ops. Advertisers run campaigns.
             </p>
           </div>
-          <div className="relative z-10 grid grid-cols-3 gap-3">
+          <div className="relative z-10 grid grid-cols-2 gap-3">
             {[
               { val: 'Broadcaster', sub: 'Match & stream ops',    color: 'var(--green)' },
               { val: 'Advertiser',  sub: 'Campaigns & analytics', color: 'var(--blue)'  },
-              { val: 'Admin',       sub: 'Full system control',   color: 'var(--gold)'  },
             ].map(({ val, sub, color }) => (
               <div key={sub} className="rounded-2xl p-4 border border-[var(--border)] bg-[var(--surface)]">
                 <strong className="block text-[15px] font-bold leading-none" style={{ color }}>{val}</strong>

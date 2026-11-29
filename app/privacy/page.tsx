@@ -23,7 +23,7 @@ const sections: Section[] = [
       <>
         <p>Switch6 Broadcast Studio (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our sports broadcast management platform (&ldquo;the Service&rdquo;).</p>
         <p className="mt-3">Please read this policy carefully. By creating an account or using the Service, you consent to the data practices described herein. If you do not agree, please discontinue use immediately.</p>
-        <p className="mt-3 font-semibold text-[color:var(--text)]">This policy applies to all users: Broadcasters, Advertisers, and Administrators.</p>
+        <p className="mt-3 font-semibold text-[color:var(--text)]">This policy applies to all users: Broadcasters and Advertisers, and to the Switch6 staff who administer the platform.</p>
       </>
     ),
   },

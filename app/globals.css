@@ -217,8 +217,28 @@ button, a, [role="button"], [role="tab"], input, select, textarea, label { touch
 [role="tablist"]::-webkit-scrollbar { display: none; }
 [role="tablist"] > * { flex-shrink: 0; }
 
-/* Long names and numbers must never push the page sideways. */
+/* Long names and numbers must never push the page sideways.
+   NOT on td/th/li: "anywhere" lets a table cell shrink to one letter, which stacks the text vertically. */
 @media (max-width: 767px) {
-  h1, h2, h3, p, td, th, li { overflow-wrap: anywhere; }
+  h1, h2, h3, p { overflow-wrap: break-word; }
   .broadcast-card { max-width: 100%; }
 }
+
+/* Wide tables on a phone (see components/responsive-tables.tsx): key columns only, first two pinned. */
+.m-cols-toggle { display: none; }
+@media (max-width: 767px) {
+  table { min-width: max-content; }
+  td, th { overflow-wrap: normal; word-break: normal; }
+  .m-hide { display: none !important; }
+  table[data-all="1"] .m-hide { display: table-cell !important; }
+  .m-pin1, .m-pin2 { position: sticky; z-index: 2; background: var(--surface); white-space: nowrap; }
+  .m-pin1 { left: 0; }
+  .m-pin2 { left: var(--m-pin2-left, 0px); box-shadow: 2px 0 4px -2px rgba(0, 0, 0, .3); }
+  .m-nw { white-space: nowrap; }
+  td.m-nw { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+  .m-cols-toggle { display: inline-flex; align-items: center; min-height: 36px; margin: 0 0 6px 12px; padding: 0 10px; font-size: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); color: var(--muted); cursor: pointer; }
+}
+
+/* A password field that has its own show/hide button must not also get the browser's (Edge, Safari): two eyes. */
+input.own-reveal::-ms-reveal, input.own-reveal::-ms-clear { display: none; }
+input.own-reveal::-webkit-credentials-auto-fill-button { visibility: hidden; pointer-events: none; position: absolute; right: 0; }

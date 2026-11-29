@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import { useQuery, patchQuery, optimistic } from '@/lib/query';
-import { useViewState } from '@/lib/view-state';
+import { useViewState, useOnChange } from '@/lib/view-state';
+import { useDebounced } from '@/lib/use-debounced';
 import { withoutItem } from '@/lib/paged';
 import { TransferOwnershipModal } from '@/components/admin/transfer-ownership-modal';
-import { PageShell, Icon, StatusBadge } from '@/components/ui';
+import { Modal, Field, ErrorLine } from '@/components/club-modals';
+import { toast } from '@/lib/toast';
+import { PageShell, Icon, StatusBadge, Btn } from '@/components/ui';
 import { Pagination } from '@/components/pagination';
 
 import { useRoleGuard } from '@/lib/auth';
@@ -16,6 +19,8 @@ import {
   adminSoftDeleteMatch,
   adminGetTrashedMatches,
   adminRestoreMatch,
+  adminFlagMatch,
+  adminClearMatchFlag,
   type MatchData,
   type Paginated,
   ROLES,
@@ -31,11 +36,18 @@ export default function AdminMatchesPage() {
   const [tab,    setTab]    = useViewState<Tab>('admin:matches:tab', 'active');
   const [filter, setFilter] = useViewState<Filter>('admin:matches:filter', { status: '', author_id: '', from: '', to: '', page: 1 });
   const [actionError, setError] = useState('');
+  const [flagging, setFlagging] = useState<{ match: MatchData; clear: boolean } | null>(null);
   const [acting,   setActing]   = useState<string | null>(null);
   const [reassign, setReassign] = useState<{ matchId: string; newAuthorId: string } | null>(null);
   const [confirm,  setConfirm]  = useState<{ matchId: string; action: 'softDelete' | 'force' | 'restore' } | null>(null);
 
+  // Search by home or away team: remembered, debounced, and back to page 1 only when the text changes.
+  const [text, setText] = useViewState('admin:matches:text', '');
+  const term = useDebounced(text.trim(), 300);
+  useOnChange(() => setFilter(f => ({ ...f, page: 1 })), [term]);
+
   const params: Record<string, string> = { page: String(filter.page), per_page: '20' };
+  if (term)             params.search    = term;
   if (filter.status)    params.status    = filter.status;
   if (filter.author_id) params.author_id = filter.author_id;
   if (filter.from)      params.from      = filter.from;
@@ -86,7 +98,12 @@ export default function AdminMatchesPage() {
         </div>
 
         {/* Filters */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="relative flex items-center sm:w-64">
+            <span className="absolute left-3 text-[color:var(--faint)]"><Icon name="search" size={14} /></span>
+            <input type="search" value={text} onChange={e => setText(e.target.value)} placeholder="Search home or away team…" aria-label="Search by home or away team"
+              className="h-9 w-full pl-9 pr-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
+          </div>
           {tab === 'active' && (
             <select value={filter.status}
               onChange={e => setFilter(f => ({ ...f, status: e.target.value, page: 1 }))}
@@ -95,10 +112,19 @@ export default function AdminMatchesPage() {
               {['scheduled','live','completed','cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           )}
-          <input type="date" value={filter.from} onChange={e => setFilter(f => ({ ...f, from: e.target.value, page: 1 }))}
-            className="h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
-          <input type="date" value={filter.to} onChange={e => setFilter(f => ({ ...f, to: e.target.value, page: 1 }))}
-            className="h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
+          <fieldset className="m-0 p-0 border-none min-w-0">
+            <legend className="p-0 mb-1 text-[11px] font-medium text-[color:var(--muted)]">Match date</legend>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="flex items-center gap-1.5 text-[12px] text-[color:var(--muted)]">From
+                <input type="date" value={filter.from} max={filter.to || undefined} onChange={e => setFilter(f => ({ ...f, from: e.target.value, page: 1 }))}
+                  className="h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
+              </label>
+              <label className="flex items-center gap-1.5 text-[12px] text-[color:var(--muted)]">To
+                <input type="date" value={filter.to} min={filter.from || undefined} onChange={e => setFilter(f => ({ ...f, to: e.target.value, page: 1 }))}
+                  className="h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
+              </label>
+            </div>
+          </fieldset>
         </div>
 
         {tab === 'trash' && (
@@ -112,7 +138,7 @@ export default function AdminMatchesPage() {
 
         <div className="broadcast-card rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
+            <table data-keep="4,5" className="w-full text-[13px]">
               <thead>
                 <tr className="border-b border-[color:var(--border)]">
                   {['Match', 'League', 'Date', 'Status', 'Score', 'Author', 'Actions'].map(h => (
@@ -152,6 +178,9 @@ export default function AdminMatchesPage() {
                         ? <span className="px-2 py-px rounded-full text-[10px] font-bold uppercase border border-orange-500/30 bg-orange-500/10 text-orange-400">Deleted</span>
                         : <StatusBadge status={m.status} />
                       }
+                      {(m.flagged_at || m.flagged) && (
+                        <div className="mt-1"><span title={m.flag_reason ?? 'Flagged for misconduct'} className="px-2 py-px rounded-full text-[10px] font-bold uppercase border border-red-500/30 bg-red-500/10 text-[color:var(--red)]">Flagged · no revenue</span></div>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-[color:var(--text2)]">
                       {m.homeTeam?.goals ?? 0} – {m.awayTeam?.goals ?? 0}
@@ -172,6 +201,10 @@ export default function AdminMatchesPage() {
                           </>
                         ) : (
                           <>
+                            <button aria-label={m.flagged_at ? 'Clear flag' : 'Flag match'} title={m.flagged_at ? 'Clear flag' : 'Flag match for misconduct (no ad revenue)'} onClick={() => setFlagging({ match: m, clear: !!m.flagged_at })}
+                              className={`tap w-8 h-8 grid place-items-center rounded-lg border-none cursor-pointer transition-colors ${m.flagged_at ? 'bg-green-500/10 text-[color:var(--green)] hover:bg-green-500/20' : 'bg-orange-500/10 text-orange-400 hover:bg-orange-500/20'}`}>
+                              <Icon name={m.flagged_at ? 'restore' : 'flag'} size={13} />
+                            </button>
                             <button aria-label="Transfer ownership" title="Transfer ownership" onClick={() => setReassign({ matchId: m.id, newAuthorId: '' })}
                               className="w-8 h-8 grid place-items-center rounded-lg border-none bg-blue-500/10 text-[color:var(--blue)] cursor-pointer hover:bg-blue-500/20 transition-colors">
                               <Icon name="transfer" size={13} />
@@ -232,6 +265,8 @@ export default function AdminMatchesPage() {
           </div>
         )}
 
+        {flagging && <FlagMatchModal match={flagging.match} clear={flagging.clear} onClose={() => setFlagging(null)} onDone={() => { setFlagging(null); q.refetch(); }} />}
+
         {reassign && (() => {
           const m = matches.find(x => x.id === reassign.matchId);
           const label = m ? `${(m as any).homeTeam?.name ?? (m as any).home_club?.name ?? 'Home'} vs ${(m as any).awayTeam?.name ?? (m as any).away_club?.name ?? 'Away'}` : 'this match';
@@ -240,5 +275,46 @@ export default function AdminMatchesPage() {
         })()}
       </div>
     </PageShell>
+  );
+}
+
+const flagInput = 'w-full px-3 py-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[14px] text-[color:var(--text)] outline-none focus:border-green-500/50';
+
+/** Flag a match for misconduct (or clear the flag). The reason is required: the broadcaster is told it. */
+function FlagMatchModal({ match, clear, onClose, onDone }: { match: MatchData; clear: boolean; onClose: () => void; onDone: () => void }) {
+  const name = `${match.homeTeam?.name ?? (match as any).home_club?.name ?? 'Home'} vs ${match.awayTeam?.name ?? (match as any).away_club?.name ?? 'Away'}`;
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const min = clear ? 5 : 10;
+
+  const submit = async () => {
+    if (text.trim().length < min) { setError(`Give a reason of at least ${min} characters.`); return; }
+    setBusy(true); setError('');
+    try {
+      if (clear) { await adminClearMatchFlag(match.id, text.trim()); toast.success('Flag cleared. Ad revenue is restored.'); }
+      else { await adminFlagMatch(match.id, text.trim()); toast.success('Match flagged. It earns no ad revenue.'); }
+      onDone();
+    } catch (e: any) { setError(e?.message || 'That did not work.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={clear ? 'Clear flag' : 'Flag match'} onClose={onClose} onSubmit={submit}>
+      <p className="text-[13px] text-[color:var(--text)] m-0">
+        {clear
+          ? <>Clearing the flag on <strong>{name}</strong> restores the broadcaster’s ad revenue for this match.</>
+          : <>Flag <strong>{name}</strong> for misconduct. Sponsors may see it as bad for their brand, so <strong>the broadcaster earns no ad revenue for this match</strong>. The broadcaster is told the reason.{match.is_league_fixture ? ' This is a league match, so the broadcasters’ matches for it are flagged too.' : ''}</>}
+      </p>
+      <Field label={clear ? 'Why is the flag being cleared?' : 'What happened?'} required>
+        <textarea className={flagInput} rows={3} maxLength={1000} value={text} onChange={e => setText(e.target.value)}
+          placeholder={clear ? 'e.g. Appeal upheld: the incident was outside the match' : 'e.g. Players and staff brawled on the pitch; the referee abandoned the match'} />
+      </Field>
+      <ErrorLine msg={error} />
+      <div className="flex justify-end gap-2">
+        <Btn variant="ghost" className="!h-11 sm:!h-9" onClick={onClose}>Cancel</Btn>
+        <Btn type="submit" variant={clear ? 'primary' : 'danger'} className="!h-11 sm:!h-9" loading={busy}>{clear ? 'Clear flag' : 'Flag match'}</Btn>
+      </div>
+    </Modal>
   );
 }

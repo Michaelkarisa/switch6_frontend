@@ -83,7 +83,7 @@ export default function LeagueView() {
                 <div className="p-4 text-[13px] text-[color:var(--muted)]">The table appears once a match in this league is completed.</div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[13px] text-[color:var(--text)] border-collapse">
+                  <table data-keep="3,last" data-pin="off" className="w-full text-[13px] text-[color:var(--text)] border-collapse">
                     <caption className="sr-only">League standings</caption>
                     <thead>
                       <tr className="text-[color:var(--muted)] text-left border-b border-[color:var(--border)]">

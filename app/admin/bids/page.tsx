@@ -52,7 +52,7 @@ export default function AdminBidsPage() {
           : (
           <SectionCard title={`${(meta?.total ?? rows.length).toLocaleString()} bids`} noPad>
             <div className="overflow-x-auto">
-              <table className="w-full text-[13px] min-w-[820px]">
+              <table data-keep="4,7" className="w-full text-[13px] min-w-[820px]">
                 <caption className="sr-only">All bids</caption>
                 <thead><tr className="text-left text-[12px] text-[color:var(--muted)]">
                   <th className="px-4 py-2 font-medium">Advertiser</th><th className="py-2 font-medium">For</th><th className="py-2 font-medium">Slot</th>

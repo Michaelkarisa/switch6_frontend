@@ -10,6 +10,7 @@ export const ACTION_ICON = {
   transfer: 'transfer',      // opposing arrows: ownership moves (also a player moving club)
   suspend: 'pause',
   revoke: 'revoke',
+  flag: 'flag',              // misconduct: the match earns no ad revenue
   view: 'eye',
   replay: 'play',
   refresh: 'refresh',

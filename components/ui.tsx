@@ -8,7 +8,8 @@ import { getUserRole, ROLES, hasRole, isAdmin, hasAdminScope } from '@/lib/api';
 import { getRoleLabel, getRoleColor } from '@/lib/auth';
 import Image from 'next/image';
 import { BackButton } from '@/components/back-button';
-import { useScrollMemory } from '@/lib/scroll-memory';
+import { useScrollMemory, forgetScroll } from '@/lib/scroll-memory';
+import { ResponsiveTables } from '@/components/responsive-tables';
 import {
   Activity,
   Aperture,
@@ -52,6 +53,7 @@ import {
   Radio,
   RotateCcw,
   Ban,
+  ShieldAlert,
   ScrollText,
   Search,
   SendHorizontal,
@@ -160,7 +162,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   management: Settings,
   transfer: ArrowRightLeft,
   restore: RotateCcw,   // Restore
-  revoke: Ban           // Revoke
+  revoke: Ban,          // Revoke
+  flag: ShieldAlert     // Flag a match for misconduct
 };
 const missingIcons = new Set<string>();
 
@@ -399,6 +402,7 @@ export const Sidebar = memo(function Sidebar({
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => forgetScroll(item.href)}   // a sidebar click opens the section from the top
               title={collapsed ? item.label : undefined}
               className={`flex items-center rounded-lg my-px transition-all duration-150 no-underline text-[13px]
                 ${collapsed ? 'justify-center py-[11px] px-0' : 'gap-2.5 px-3 py-2'}
@@ -1056,6 +1060,7 @@ function ScrollMain({ pathname, showBack, children }: { pathname: string; showBa
           <BackButton fallback={backFallback(pathname)} />
         </div>
       )}
+      <ResponsiveTables />
       {children}
     </main>
   );
