@@ -17,6 +17,8 @@ export interface MatchRevenueRow {
   platform_amount:     number;
   /** What the broadcaster would have earned but didn't, because the match was flagged for misconduct. */
   withheld_amount?:    number;
+  /** Why: "Flagged for misconduct", or the reason an admin gave for switching revenue off. */
+  withheld_reason?:    string | null;
   share_percent:       number;
   currency:            string;
   created_at?:         string;
@@ -46,7 +48,7 @@ export async function getMatchRevenue(matchId: string): Promise<MatchRevenueRow[
 // Init
 // ─────────────────────────────────────────────────────────────────────────────
 if (typeof window !== 'undefined') {
-  const stored = localStorage.getItem('switch6-token');
+  const stored = localStorage.getItem('dimbacast-token');
   if (stored) setAuthToken(stored);
 }
 

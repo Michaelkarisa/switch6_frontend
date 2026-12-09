@@ -16,6 +16,7 @@ const LABEL: Record<string, string> = {
 };
 const EMOJI: Record<string, string> = { goal: '⚽', card: '🟨', yellow_card: '🟨', red_card: '🟥', substitute: '🔁', substitution: '🔁', foul: '🚩', offside: '🚩', corner: '⛳', penalty: '🎯' };
 const label = (t: string) => LABEL[t] ?? t.replace(/[_-]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
+const PERIOD: Record<string, string> = { before_match: 'Pre-match', first_half: '1st half', halftime: 'Half time', second_half: '2nd half', extra_time: 'Extra time', penalties: 'Penalties', fulltime: 'Full time' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function loadHls(): Promise<any> {
@@ -73,8 +74,8 @@ export default function MatchReplayPage() {
   const events = (d?.events ?? []).filter(e => filter === 'all' || e.type === filter);
   const jump = (e: ReplayEvent) => {
     const v = videoRef.current;
-    if (!v || e.seconds == null || !e.in_recording) return;
-    v.currentTime = Math.max(0, e.seconds - 5);   // start a few seconds early so the moment isn't missed
+    if (!v || e.recording_seconds == null) return;
+    v.currentTime = Math.max(0, e.recording_seconds - 5);   // start a few seconds early so the moment isn't missed
     v.play().catch(() => {});
     v.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
@@ -113,11 +114,11 @@ export default function MatchReplayPage() {
                   </div>
                   <ul className="m-0 p-0 list-none">
                     {events.map((e, i) => {
-                      const canJump = !!d.replay_url && e.in_recording && e.seconds != null;
+                      const canJump = !!d.replay_url && e.recording_seconds != null;
                       return (
                         <li key={i} className="flex items-start gap-3 py-2.5 border-b last:border-b-0 border-[color:var(--border)]">
                           <span className="w-12 shrink-0 text-[13px] font-semibold tabular-nums text-[color:var(--text)]">
-                            {e.minute != null ? `${e.minute}'` : e.seconds != null ? clock(e.seconds) : '—'}
+                            {e.minute_label ?? (e.recording_seconds != null ? clock(e.recording_seconds) : '—')}
                           </span>
                           <span className="w-6 shrink-0 text-center" aria-hidden="true">{EMOJI[e.type] ?? '•'}</span>
                           <div className="flex-1 min-w-0 text-[13px] text-[color:var(--text)]">
@@ -126,6 +127,7 @@ export default function MatchReplayPage() {
                             {e.club ? <span className="text-[color:var(--muted)]"> ({e.club})</span> : null}
                             {e.assist ? <div className="text-[12px] text-[color:var(--muted)]">Assist: {e.assist}</div> : null}
                             {e.detail ? <div className="text-[12px] text-[color:var(--muted)]">{e.detail}</div> : null}
+                            {e.period ? <div className="text-[11px] text-[color:var(--faint)]">{PERIOD[e.period] ?? e.period}</div> : null}
                           </div>
                           {canJump && (
                             <button onClick={() => jump(e)} aria-label={`Jump to ${label(e.type)} in the video`}

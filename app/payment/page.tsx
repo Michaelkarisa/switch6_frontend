@@ -6,13 +6,13 @@ import { useViewState } from '@/lib/view-state';
 import { Pagination } from '@/components/pagination';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { PageShell, Icon, Btn } from '@/components/ui';
+import { PageShell, Icon, Btn, EmptyState } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
 import { usePaged } from '@/lib/use-paged';
 import { PagedFooter } from '@/components/pagination';
 import { AdPayButton, SUPPORT_EMAIL, supportMailto } from '@/components/ad-pay';
 import {
-  UserPrefs, isAdvertiser, isAdmin, getPlans, subscribeToPlan, buyMatchPass, getMatchPasses, getMatchesByAuthorId,
+  UserPrefs, isAdvertiser, isAdmin, getPlans, subscribeToPlan, buyMatchPass, getMatchPasses, getBillingOptions, getMatchesByAuthorId,
   getCurrentSubscription, getSubscriptionHistory, cancelSubscription,
   getMyPayments, failAdPayment, roleDashboard,
   pollPaymentUntilSettled,
@@ -74,8 +74,6 @@ export default function PaymentPage() {
   );
 }
 
-/** Clubs play about one match a week. Must match PlanSubscriptionService::MATCHES_PER_MONTH on the server. */
-const MATCHES_PER_MONTH = 4;
 const qualityPrice: Record<number,number> = {
  // 480: 0,
   720: 100,
@@ -107,7 +105,14 @@ function PaymentPageInner() {
   const [selectedQuality, setSelectedQuality] = useViewState<number>('pay:quality', 480);
 
   // Pay per match (default: most clubs play about one match a week and buy things as they need them) or monthly.
-  const [billing, setBilling] = useViewState<'match' | 'month'>('pay:billing', 'match');
+  const [chosenBilling, setBilling] = useViewState<'match' | 'month'>('pay:billing', 'match');
+  // An admin pilot can leave a broadcaster with only one way to pay. Then that is the only mode: no switch, and nothing
+  // that mentions the other way (a pilot must not nudge the result).
+  const optionsQ = useQuery('pay:billing-options', getBillingOptions, { staleTime: 60_000, enabled: !advertiserOnly });
+  const opts = optionsQ.data ?? { monthly: true, per_match: true };
+  const bothWays = opts.monthly && opts.per_match;
+  const noWay = !opts.monthly && !opts.per_match;
+  const billing: 'match' | 'month' = bothWays ? chosenBilling : (opts.per_match ? 'match' : 'month');
   const perMatch = billing === 'match';
   const [passMatchId, setPassMatchId] = useViewState<string>('pay:passmatch', '');
   const myMatchesQ = useQuery('pay:my-matches', async () => {
@@ -120,6 +125,13 @@ function PaymentPageInner() {
   // Matches that can still be bought: yours, not finished, not the league's own fixture, no pass yet.
   const buyableMatches = (myMatchesQ.data ?? []).filter(m => ['scheduled', 'live'].includes(m.status ?? '') && !m.is_league_fixture && !coveredIds.has(m.id));
   const passMatch = buyableMatches.find(m => m.id === passMatchId) ?? null;
+
+  // Arriving from a match card ("Pay for this match"): open pay-per-match with that match already chosen.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('match');
+    if (id) { setBilling('match'); setPassMatchId(id); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const matchLabel = (m: { homeTeam?: { name?: string }; awayTeam?: { name?: string }; date?: string | null }) =>
     `${m.homeTeam?.name ?? 'Home'} vs ${m.awayTeam?.name ?? 'Away'}${m.date ? ` · ${new Date(m.date).toLocaleDateString()}` : ''}`;
 
@@ -163,9 +175,9 @@ function PaymentPageInner() {
   const selectedPlan = plans.find(p => p.slug === selectedSlug) ?? plans[0];
   const pagedPasses = usePaged(passes, 'pay:passes', 5);
   // What one purchase costs: the plan's monthly price or its per-match price, plus the chosen video quality.
-  // The quality charge is monthly; a match is about a quarter of a month (one match a week), so per match it is divided by 4.
+  // Per match the server prices it: the monthly price and the quality charge, each divided by the average matches a club plays a month.
   const planCost = (p: PlanData) => perMatch
-    ? (p.match_price ?? 0) + Math.round((qualityPrice[selectedQuality] ?? 0) / MATCHES_PER_MONTH)
+    ? (p.effective_match_price ?? 0) + (p.match_quality_prices?.[String(selectedQuality)] ?? 0)
     : p.price + (qualityPrice[selectedQuality] ?? 0);
 
   // ── Data (re)loading ──────────────────────────────────
@@ -383,17 +395,26 @@ function PaymentPageInner() {
                 </button>
               </div>
             ) : (
+              noWay ? (
+                <EmptyState icon="payment" title="Paid plans aren’t available for your account right now" subtitle="Please contact support if you need to pay for a plan." />
+              ) : (
               <>
                 {/* Pay for one match when you need it, or monthly: same plans, same features. */}
                 <div className="flex flex-col gap-3 mb-4">
-                  <div role="radiogroup" aria-label="How to pay" className="inline-flex self-start gap-1 p-1 rounded-xl bg-[color:var(--surface2)]">
+                  {bothWays && <div role="radiogroup" aria-label="How to pay" className="inline-flex self-start gap-1 p-1 rounded-xl bg-[color:var(--surface2)]">
                     {([['match', 'Pay per match'], ['month', 'Monthly']] as const).map(([k, label]) => (
                       <button key={k} role="radio" aria-checked={billing === k} onClick={() => setBilling(k)}
                         className={`h-10 px-4 rounded-lg text-[13px] font-medium cursor-pointer border-none ${billing === k ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)]'}`}>
                         {label}
                       </button>
                     ))}
-                  </div>
+                  </div>}
+
+                  {bothWays && !perMatch && selectedPlan?.effective_match_price ? (
+                    <p className="text-[12px] text-[color:var(--muted)] m-0">
+                      Streaming fewer than {Math.ceil(selectedPlan.price / selectedPlan.effective_match_price)} matches a month? Paying per match ({fmtKes(selectedPlan.effective_match_price)} each) costs less.
+                    </p>
+                  ) : null}
 
                   {perMatch && (
                     <div className="broadcast-card rounded-lg p-4 flex flex-col gap-2">
@@ -410,7 +431,12 @@ function PaymentPageInner() {
                             {buyableMatches.map(m => <option key={m.id} value={m.id}>{matchLabel(m)}</option>)}
                           </select>
                         )}
-                      <p className="text-[12px] text-[color:var(--faint)] m-0">Pay only for the matches you stream. Pick the video quality below; it is added to the match price.</p>
+                      <p className="text-[12px] text-[color:var(--faint)] m-0">Pay only for the matches you stream. No subscription: pay by M-Pesa when you need it. Pick the video quality below; it is added to the match price.</p>
+                      {bothWays && selectedPlan?.effective_match_price ? (
+                        <p className="text-[12px] text-[color:var(--muted)] m-0">
+                          {selectedPlan.name}: {fmtKes(selectedPlan.effective_match_price)} a match. Streaming {Math.ceil(selectedPlan.price / selectedPlan.effective_match_price)} or more matches a month? The monthly plan ({fmtKes(selectedPlan.price)}) costs less.
+                        </p>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -420,7 +446,7 @@ function PaymentPageInner() {
                     const active    = selectedSlug === p.slug;
                     const isCurrent = currentSub?.plan?.slug === p.slug;
                     const price = planCost(p);
-                    const soldPerMatch = p.match_price != null;
+                    const soldPerMatch = p.effective_match_price != null;
                     return (
                       <button
                         key={p.id}
@@ -465,13 +491,11 @@ function PaymentPageInner() {
                         </div>
                         <div className="h-px bg-[color:var(--border)] my-3.5" />
                         <ul className="list-none flex flex-col gap-2">
-                          {!perMatch && <PlanFeature text={p.max_matches !== null ? `${p.max_matches} matches / cycle` : 'Unlimited matches'} />}
                           {perMatch && <PlanFeature text="One match, no commitment" />}
                           <PlanFeature text={p.max_cameras !== null ? `${p.max_cameras} cameras` : 'Unlimited cameras'} />
                           {p.ads_enabled
                             ? <PlanFeature text="Self-sponsorship ads on your matches (10 free a month)" />
                             : <PlanFeature text="Donation banners (no self-sponsorship ads)" />}
-                          {p.analytics_enabled && <PlanFeature text="Analytics dashboard" />}
                         </ul>
                          <ul className="list-none flex flex-row gap-2 mt-4">
                           {p.quality?.map(q=>{
@@ -522,6 +546,7 @@ function PaymentPageInner() {
                   </div>
                 )}
               </>
+              )
             )}
           </div>
         )}

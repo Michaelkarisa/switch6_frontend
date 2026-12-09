@@ -10,8 +10,8 @@ export function CookieConsent() {
   useEffect(() => {
     setShow(getConsent() === null);
     const reopen = () => setShow(true);               // lets a "Cookie settings" link bring it back
-    window.addEventListener('switch6-open-cookie-settings', reopen);
-    return () => window.removeEventListener('switch6-open-cookie-settings', reopen);
+    window.addEventListener('dimbacast-open-cookie-settings', reopen);
+    return () => window.removeEventListener('dimbacast-open-cookie-settings', reopen);
   }, []);
 
   if (!show) return null;

@@ -15,7 +15,7 @@ import {
  * ───────────────────────────────────────────────────────────── */
 
 /** Customers who paid but still see "pending"/"failed" email their M-Pesa reference here; an admin verifies it. */
-export const SUPPORT_EMAIL = 'billing@switch6.io';
+export const SUPPORT_EMAIL = 'billing@dimbacast.io';
 
 export const supportMailto = (paymentId?: string | null) => {
   const subject = 'M-Pesa payment reference';

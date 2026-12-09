@@ -54,8 +54,8 @@ export default function LoginPage() {
       const user = await loginUser({ email, password });
       UserPrefs.save(user);
       if (user.role) setRoleCookie(user.role);
-      if (!remember) localStorage.removeItem('switch6-remember-me');
-      else           localStorage.setItem('switch6-remember-me', 'true');
+      if (!remember) localStorage.removeItem('dimbacast-remember-me');
+      else           localStorage.setItem('dimbacast-remember-me', 'true');
 
       // Route each role to their purpose-specific landing page
       const dest = roleDashboard();
@@ -81,7 +81,7 @@ export default function LoginPage() {
             <img src={'/ic_launcher.png'} alt=''/>
           </span>
           <div>
-            <div className="font-semibold text-sm text-[var(--text)] leading-tight">Switch6</div>
+            <div className="font-semibold text-sm text-[var(--text)] leading-tight">DimbaCast</div>
             <div className="text-[10px] text-[var(--muted)] leading-tight">Broadcast OS</div>
           </div>
         </div>
@@ -100,7 +100,7 @@ export default function LoginPage() {
                 <img src={'/ic_launcher.png'} alt=''/>
               </span>
               <span>
-                <strong className="block text-[17px] font-semibold text-[var(--text)] tracking-tight">Switch6</strong>
+                <strong className="block text-[17px] font-semibold text-[var(--text)] tracking-tight">DimbaCast</strong>
                 <small className="block text-[11px] text-[var(--muted)] font-normal">Sports Broadcast OS</small>
               </span>
             </Link>
@@ -187,7 +187,7 @@ export default function LoginPage() {
 
             <div className="mt-auto pt-8 transition-opacity duration-[600ms] ease-out delay-[200ms]" style={{ opacity: ready ? 1 : 0 }}>
               <p className="text-[13px] text-[var(--muted)] text-center mb-2.5">
-                New to Switch6?{' '}
+                New to DimbaCast?{' '}
                 <Link href="/register" className="text-[var(--green)] font-medium no-underline">Create workspace</Link>
               </p>
             </div>

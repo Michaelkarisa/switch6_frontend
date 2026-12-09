@@ -78,7 +78,7 @@ const steps = [
   {
     icon: Smartphone,
     title: 'Place the phones, tap Go live',
-    desc: 'Put one phone on the touchline and two more at other angles. Switch6 combines the feeds on its servers, so there is no OBS, no camera settings and no muxing.',
+    desc: 'Put one phone on the touchline and two more at other angles. DimbaCast combines the feeds on its servers, so there is no OBS, no camera settings and no muxing.',
   },
   {
     icon: Eye,
@@ -249,7 +249,7 @@ export default function WelcomePage() {
   const onDownload = async () => {
     setDownloading(true);
     try {
-      const fileName = 'Switch6.apk';
+      const fileName = 'DimbaCast.apk';
       const res = await fetch(`${BASE_URL}/download/${fileName}`);
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
@@ -280,7 +280,7 @@ export default function WelcomePage() {
             <img src={'/ic_launcher.png'} alt="" />
           </div>
           <div>
-            <strong className="block text-[16px] font-semibold tracking-tight text-[color:var(--text)] sm:text-[18px]">Switch6</strong>
+            <strong className="block text-[16px] font-semibold tracking-tight text-[color:var(--text)] sm:text-[18px]">DimbaCast</strong>
             <span className="hidden text-[11px] font-normal text-[color:var(--muted)] sm:block">Football for grassroots clubs</span>
           </div>
         </Link>
@@ -322,7 +322,7 @@ export default function WelcomePage() {
                 </em>
               </h1>
               <p className="mt-5 font-normal leading-relaxed text-[color:var(--muted)] text-[clamp(15px,2vw,18px)] max-w-[620px]">
-                Switch6 turns three phones into a live multi-camera broadcast with TV-style graphics. Fans can watch you at home, away and from far away,
+                DimbaCast turns three phones into a live multi-camera broadcast with TV-style graphics. Fans can watch you at home, away and from far away,
                 and after every match you have the numbers sponsors want to see.
               </p>
               <div className="flex items-center gap-3 mt-7 flex-wrap">
@@ -346,7 +346,7 @@ export default function WelcomePage() {
               <RigDiagram />
               <ul className="m-0 mt-3 p-0 list-none flex flex-col gap-2 text-[13px] text-[color:var(--text2)]">
                 <li className="flex items-start gap-2"><Smartphone size={15} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> One phone is enough to start. Add two more for three angles.</li>
-                <li className="flex items-start gap-2"><Layers size={15} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> Switch6 mixes the feeds and adds the graphics for you.</li>
+                <li className="flex items-start gap-2"><Layers size={15} color="var(--green)" className="mt-0.5 shrink-0" aria-hidden="true" /> DimbaCast mixes the feeds and adds the graphics for you.</li>
               </ul>
             </motion.aside>
           </div>
@@ -395,7 +395,7 @@ export default function WelcomePage() {
         <section id="how" className={`${section} scroll-mt-20`} aria-labelledby="solution">
           <Reveal>
             <SectionHead id="solution" eyebrow="The solution" title="A football studio that fits in your hand."
-              intro="Switch6 is a sports-focused broadcast and match-data tool. It starts with football and is built to adapt to each ball game. You set up the match, go live and keep the record, all from your phone." />
+              intro="DimbaCast is a sports-focused broadcast and match-data tool. It starts with football and is built to adapt to each ball game. You set up the match, go live and keep the record, all from your phone." />
           </Reveal>
           <ol className="m-0 p-0 list-none grid gap-3 md:grid-cols-3 sm:gap-4">
             {steps.map(({ icon, title, desc }, i) => (
@@ -444,7 +444,7 @@ export default function WelcomePage() {
           <div className="grid gap-8 lg:grid-cols-2 lg:items-center lg:gap-12">
             <Reveal>
               <SectionHead id="evidence" eyebrow="Show sponsors, don’t tell them" title="Some clubs have a great home crowd and nothing to show for it."
-                intro="After every match Switch6 gives you the evidence in a report you can send to a sponsor, as a PDF or a spreadsheet." />
+                intro="After every match DimbaCast gives you the evidence in a report you can send to a sponsor, as a PDF or a spreadsheet." />
               <h3 className="text-[14px] font-semibold text-[color:var(--text)] m-0 mb-3">What a sponsor can see</h3>
               <ul className="m-0 p-0 list-none flex flex-col gap-2.5">
                 {sponsorSees.map(s => (
@@ -506,7 +506,7 @@ export default function WelcomePage() {
                 </div>
                 <MiniBars color="var(--blue)" values={[3, 4, 6, 5, 7, 14, 9]} labels={['0–15', '16–30', '31–45', '46–60', '61–75', '76–90', '90+']} />
                 <figcaption className="mt-3 text-[12px] leading-snug text-[color:var(--muted)]">
-                  In this example the late spike tells the coach where to focus. Switch6 shows the same view for your own club.
+                  In this example the late spike tells the coach where to focus. DimbaCast shows the same view for your own club.
                 </figcaption>
               </figure>
             </Reveal>
@@ -562,7 +562,7 @@ export default function WelcomePage() {
                 <Download size={30} color="var(--green)" className="mx-auto mb-3 sm:mb-4 sm:w-[34px] sm:h-[34px]" aria-hidden="true" />
                 <h2 className="font-semibold leading-tight mb-3 tracking-[-0.03em] text-[color:var(--text)] text-[clamp(20px,3vw,32px)] m-0">Broadcasting from your phone?</h2>
                 <p className="text-sm font-normal leading-relaxed mx-auto mb-6 mt-3 text-[color:var(--muted)] max-w-[540px]">
-                  The Switch6 app is a dedicated broadcasting tool for streaming matches from a smartphone. For the best picture, we recommend at least
+                  The DimbaCast app is a dedicated broadcasting tool for streaming matches from a smartphone. For the best picture, we recommend at least
                   4GB RAM, a Snapdragon or MediaTek chipset, and a rear camera capable of 720p@30fps or better.
                 </p>
                 <div className="mb-1 max-w-[260px] mx-auto">
@@ -600,7 +600,7 @@ export default function WelcomePage() {
 
       <footer className="relative z-10 border-t border-[color:var(--border)] px-4 py-6 sm:px-6 lg:px-12">
         <div className="mx-auto max-w-[1280px] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[color:var(--muted)]">
-          <span>Switch6 · Football streaming and match data for grassroots clubs</span>
+          <span>DimbaCast · Football streaming and match data for grassroots clubs</span>
           <span className="flex gap-4">
             <Link href="/terms" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Terms</Link>
             <Link href="/privacy" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Privacy</Link>

@@ -11,6 +11,10 @@ export interface PlanData {
   price:              number;
   /** KES for one match, plus the video-quality charge. null = only sold monthly. */
   match_price?:       number | null;
+  /** What one match costs: the admin's per-match price, else the monthly price ÷ average matches per month. null = monthly only. */
+  effective_match_price?: number | null;
+  /** quality → KES added to ONE match (the monthly quality charge ÷ matches per month), from the server. */
+  match_quality_prices?: Record<string, number>;
   duration_days:      number;
   max_matches:        number | null;
   max_cameras:        number | null;
@@ -108,4 +112,14 @@ export async function buyMatchPass(matchId: string, planId: string, quality: num
 export async function getMatchPasses(): Promise<MatchPassData[]> {
   const { data } = await apiFetch<MatchPassData[]>('/match-passes', {}, true);
   return Array.isArray(data) ? data : [];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Which ways of paying this broadcaster can use. An admin may pilot one of them with a group of clubs, so one may be off.
+// GET /v1/billing/options
+// ─────────────────────────────────────────────────────────────────────────────
+export interface BillingOptions { monthly: boolean; per_match: boolean }
+export async function getBillingOptions(): Promise<BillingOptions> {
+  const { data } = await apiFetch<BillingOptions>('/billing/options', {}, true);
+  return { monthly: data?.monthly !== false, per_match: data?.per_match !== false };
 }

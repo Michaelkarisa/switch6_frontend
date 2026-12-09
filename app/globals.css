@@ -207,7 +207,7 @@ button, a, [role="button"], [role="tab"], input, select, textarea, label { touch
 }
 
 /* A 28-36px icon button stays that size, but its tappable area grows to 44px on touch screens. */
-.tap { position: relative; }
+.tap:not(.absolute):not(.fixed):not(.sticky) { position: relative; }   /* never override a button that is already positioned */
 @media (pointer: coarse) {
   .tap::after { content: ""; position: absolute; inset: -8px; }
 }
@@ -235,7 +235,10 @@ button, a, [role="button"], [role="tab"], input, select, textarea, label { touch
   .m-pin1 { left: 0; }
   .m-pin2 { left: var(--m-pin2-left, 0px); box-shadow: 2px 0 4px -2px rgba(0, 0, 0, .3); }
   .m-nw { white-space: nowrap; }
-  td.m-nw { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+  /* A capped first column: width is set on the header; max-width:0 stops long content from widening it. */
+  .m-cap { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* names inside an avatar + text block get the "…" too, not a hard cut */
+  .m-cap :is(div, span, a, p, strong) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .m-cols-toggle { display: inline-flex; align-items: center; min-height: 36px; margin: 0 0 6px 12px; padding: 0 10px; font-size: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); color: var(--muted); cursor: pointer; }
 }
 

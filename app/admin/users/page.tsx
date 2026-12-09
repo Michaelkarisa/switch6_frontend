@@ -78,7 +78,7 @@ export default function AdminUsersPage() {
     setActing(userId);
     try {
       const { token } = await adminImpersonate(userId);
-      localStorage.setItem('switch6-admin-token', localStorage.getItem('switch6-token') ?? '');
+      localStorage.setItem('dimbacast-admin-token', localStorage.getItem('dimbacast-token') ?? '');
       setAuthToken(token);
       router.push('/dashboard');
       //not perfect still needs some work. 

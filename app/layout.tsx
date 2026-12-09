@@ -6,13 +6,13 @@ import { AppFrame } from '@/components/ui';
 import { CookieConsent } from '@/components/cookie-consent';
 
 export const metadata: Metadata = {
-  title: 'Switch6',
+  title: 'DimbaCast',
   description: 'Live multi-camera streaming, match records and audience numbers for grassroots football clubs. Be seen, prove your audience to sponsors, and review every match.',
   keywords: ['sports broadcasting', 'match management', 'live streaming', 'football', 'advertisement','clubs'],
-  authors: [{ name: 'Switch6' }],
+  authors: [{ name: 'DimbaCast' }],
   robots: 'noindex, nofollow', // internal platform — not for public indexing
   openGraph: {
-    title: 'Switch6',
+    title: 'DimbaCast',
     description: 'Stream your club’s matches live with three phones, then show sponsors the audience you’ve built.',
     type: 'website',
   },

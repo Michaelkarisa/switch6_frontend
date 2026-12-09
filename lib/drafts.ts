@@ -18,7 +18,7 @@ export const draftKeys = {
 // a crashed tab, a dropped connection or a phone locking: "Create match" and friends can be
 // picked up exactly where they were left. Cleared when the form is saved or discarded.
 // ─────────────────────────────────────────────────────────────────────────────
-const PREFIX = 'switch6:draft:';
+const PREFIX = 'dimbacast:draft:';
 const MAX_AGE_MS = 7 * 24 * 3600 * 1000;   // a week-old half-filled form is more annoying than helpful
 
 export function loadPersisted<T>(key: string): T | null {

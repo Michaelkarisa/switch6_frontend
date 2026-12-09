@@ -102,7 +102,7 @@ export default function RevenuePage() {
                     {fmtKes(summary?.total_earned ?? 0)}
                   </div>
                   <div className="mt-1 text-xs text-[color:var(--muted)]">What you're expected to be paid</div>
-                  {withheldTotal > 0 && <div className="mt-1 text-xs text-[color:var(--red)]">{fmtKes(withheldTotal)} withheld on flagged matches</div>}
+                  {withheldTotal > 0 && <div className="mt-1 text-xs text-[color:var(--red)]">{fmtKes(withheldTotal)} withheld</div>}
                 </div>
               </div>
 
@@ -136,6 +136,7 @@ export default function RevenuePage() {
                   const matchGross = rows.reduce((s, r) => s + r.gross_amount, 0);
                   const matchEarned = rows.reduce((s, r) => s + r.broadcaster_amount, 0);
                   const matchWithheld = rows.reduce((s, r) => s + (r.withheld_amount ?? 0), 0);
+                  const withheldWhy = rows.find(r => r.withheld_reason)?.withheld_reason ?? null;
                   return (
                     <div key={matchId} className="broadcast-card rounded-lg p-4">
                       <div className="flex items-start justify-between gap-2">
@@ -154,7 +155,10 @@ export default function RevenuePage() {
 
                       {matchWithheld > 0 && (
                         <p className="mt-2 mb-0 text-[12px] text-[color:var(--red)]">
-                          This match was flagged for misconduct, so it earns no ad revenue. The {fmtKes(matchWithheld)} you would have earned is withheld. Ask support if you think this is a mistake.
+                          {withheldWhy && withheldWhy !== 'Flagged for misconduct'
+                            ? <>Ad revenue is switched off for this match: {withheldWhy}.</>
+                            : <>This match was flagged for misconduct, so it earns no ad revenue.</>}{' '}
+                          The {fmtKes(matchWithheld)} you would have earned is withheld. Ask support if you think this is a mistake.
                         </p>
                       )}
 

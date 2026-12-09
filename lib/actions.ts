@@ -13,6 +13,7 @@ export const ACTION_ICON = {
   flag: 'flag',              // misconduct: the match earns no ad revenue
   view: 'eye',
   replay: 'play',
+  pay: 'payment',
   refresh: 'refresh',
   add: 'add-circle',
 } as const;

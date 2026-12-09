@@ -178,7 +178,7 @@ export default function RegisterPage() {
             <img src={'/ic_launcher.png'} alt=''/>
           </span>
           <div>
-            <div className="font-semibold text-sm text-[var(--text)] leading-tight">Switch6</div>
+            <div className="font-semibold text-sm text-[var(--text)] leading-tight">DimbaCast</div>
             <div className="text-[10px] text-[var(--muted)] leading-tight">Broadcast OS</div>
           </div>
         </div>
@@ -198,7 +198,7 @@ export default function RegisterPage() {
                 <img src={'/ic_launcher.png'} alt=''/>
               </span>
               <span>
-                <strong className="block text-[17px] font-semibold text-[var(--text)] tracking-tight">Switch6</strong>
+                <strong className="block text-[17px] font-semibold text-[var(--text)] tracking-tight">DimbaCast</strong>
                 <small className="block text-[11px] text-[var(--muted)] font-normal">Sports Broadcast OS</small>
               </span>
             </Link>
@@ -421,7 +421,7 @@ export default function RegisterPage() {
                   <span className="text-[13px] text-[var(--muted)] leading-[1.55]">
                     I agree to the{' '}
                     <Link href="/terms" className="text-[var(--green)] no-underline font-medium">Terms of Service</Link>
-                    {' '}and understand Switch6 is used for live sports production workflows.
+                    {' '}and understand DimbaCast is used for live sports production workflows.
                   </span>
                 </label>
                 {errs.agreed && <p className="mt-1.5 ml-8 text-xs text-[var(--red)]">{errs.agreed}</p>}
@@ -437,7 +437,7 @@ export default function RegisterPage() {
                   ? <><span className="spinner" /> Creating workspace…</>
                   : isAdvertiser && step === 1
                     ? <>Continue <Icon name="arrow-forward" size={16} /></>
-                    : <><Icon name="add-circle" size={16} /> Create Switch6 Workspace</>
+                    : <><Icon name="add-circle" size={16} /> Create DimbaCast Workspace</>
                 }
               </button>
             </div>

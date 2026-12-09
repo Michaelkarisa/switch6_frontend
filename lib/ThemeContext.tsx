@@ -22,7 +22,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('switch6-theme-mode') as ThemeMode | null;
+      const saved = localStorage.getItem('dimbacast-theme-mode') as ThemeMode | null;
       if (saved === 'dark' || saved === 'night' || saved === 'light') {
         setModeState(saved);
       }
@@ -35,14 +35,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [mode]);
 
   const setMode = (next: ThemeMode) => {
-    try { localStorage.setItem('switch6-theme-mode', next); } catch {}
+    try { localStorage.setItem('dimbacast-theme-mode', next); } catch {}
     setModeState(next);
   };
 
   const toggle = () => {
     setModeState(prev => {
       const next: ThemeMode = prev === 'light' ? 'dark' : prev === 'dark' ? 'night' : 'light';
-      try { localStorage.setItem('switch6-theme-mode', next); } catch {}
+      try { localStorage.setItem('dimbacast-theme-mode', next); } catch {}
       return next;
     });
   };

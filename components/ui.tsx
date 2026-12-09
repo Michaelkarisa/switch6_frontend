@@ -273,6 +273,7 @@ const ADMIN_NAV_ALL: (NavItem & { scope?: 'finance' | 'content' | 'super' })[] =
   { icon: 'transfer',      label: 'Payments',           href: '/admin/payments',       scope: 'finance' },
   { icon: 'advertisement', label: 'Advertisements',     href: '/admin/advertisements', scope: 'finance' },
   { icon: 'chart',         label: 'Bids & refunds',     href: '/admin/bids',           scope: 'finance' },
+  { icon: 'revoke',        label: 'Restrictions',       href: '/admin/restrictions',   scope: 'finance' },
   // Content panel
   { icon: 'soccer',        label: 'Matches',            href: '/admin/matches',        scope: 'content' },
   { icon: 'trophy',        label: 'Leagues',            href: '/admin/leagues',        scope: 'content' },
@@ -368,7 +369,7 @@ export const Sidebar = memo(function Sidebar({
         </div>
         {!collapsed && (
           <div>
-            <div className="text-[color:var(--sidebar-text)] font-semibold text-base tracking-tight">Switch6</div>
+            <div className="text-[color:var(--sidebar-text)] font-semibold text-base tracking-tight">DimbaCast</div>
             <div className="text-[color:var(--sidebar-text-sub)] text-[11px] mt-px">Broadcast Studio</div>
           </div>
         )}
@@ -840,7 +841,7 @@ export function AuthShell({ children, maxWidth = 480, variant = 'login' }: { chi
               <Icon name="live-tv" size={20} className="text-white" />
             </span>
             <span>
-              <strong className="block text-[17px] font-semibold tracking-tight text-[color:var(--text)]">Switch6</strong>
+              <strong className="block text-[17px] font-semibold tracking-tight text-[color:var(--text)]">DimbaCast</strong>
               <small className="block text-[11px] font-normal text-[color:var(--muted)] mt-px">Sports Broadcast OS</small>
             </span>
           </Link>
@@ -1088,7 +1089,7 @@ function Chrome({ title, back, children }: { title: string; back?: boolean; chil
       if (mob) { setCollapsed(true); setMobileOpen(false); }
     };
     check();
-    const saved = window.localStorage.getItem('switch6-sidebar-collapsed');
+    const saved = window.localStorage.getItem('dimbacast-sidebar-collapsed');
     if (saved !== null && window.innerWidth >= 768) setCollapsed(saved === 'true');
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
@@ -1099,14 +1100,14 @@ function Chrome({ title, back, children }: { title: string; back?: boolean; chil
 
   const toggleCollapsed = useCallback(() => {
     if (isMobile) { setMobileOpen(p => !p); }
-    else { setCollapsed(p => { const n = !p; window.localStorage.setItem('switch6-sidebar-collapsed', String(n)); return n; }); }
+    else { setCollapsed(p => { const n = !p; window.localStorage.setItem('dimbacast-sidebar-collapsed', String(n)); return n; }); }
   }, [isMobile]);
 
   // One universal APK for 32-bit and 64-bit phones.
   const handleDownload = useCallback(async () => {
     setDownloading(true);
     try {
-      const fileName = 'Switch6.apk';
+      const fileName = 'DimbaCast.apk';
       const res = await fetch(`${BASE_URL}/download/${fileName}`);
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();

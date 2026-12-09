@@ -21,9 +21,9 @@ const sections: Section[] = [
     title: '1. Introduction',
     content: (
       <>
-        <p>Switch6 Broadcast Studio (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our sports broadcast management platform (&ldquo;the Service&rdquo;).</p>
+        <p>DimbaCast Broadcast Studio (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our sports broadcast management platform (&ldquo;the Service&rdquo;).</p>
         <p className="mt-3">Please read this policy carefully. By creating an account or using the Service, you consent to the data practices described herein. If you do not agree, please discontinue use immediately.</p>
-        <p className="mt-3 font-semibold text-[color:var(--text)]">This policy applies to all users: Broadcasters and Advertisers, and to the Switch6 staff who administer the platform.</p>
+        <p className="mt-3 font-semibold text-[color:var(--text)]">This policy applies to all users: Broadcasters and Advertisers, and to the DimbaCast staff who administer the platform.</p>
       </>
     ),
   },
@@ -203,7 +203,7 @@ const sections: Section[] = [
             </div>
           ))}
         </div>
-        <p className="mt-3 text-[13px] text-[color:var(--muted)]">You may request earlier deletion of non-essential data by contacting <a href="mailto:privacy@switch6.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@switch6.io</a>.</p>
+        <p className="mt-3 text-[13px] text-[color:var(--muted)]">You may request earlier deletion of non-essential data by contacting <a href="mailto:privacy@dimbacast.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@dimbacast.io</a>.</p>
       </>
     ),
   },
@@ -229,7 +229,7 @@ const sections: Section[] = [
             </li>
           ))}
         </ul>
-        <p className="mt-3">To exercise these rights, contact <a href="mailto:privacy@switch6.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@switch6.io</a>. We respond within 30 days and may verify your identity before fulfilling requests.</p>
+        <p className="mt-3">To exercise these rights, contact <a href="mailto:privacy@dimbacast.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@dimbacast.io</a>. We respond within 30 days and may verify your identity before fulfilling requests.</p>
       </>
     ),
   },
@@ -244,7 +244,7 @@ const sections: Section[] = [
           {[
             'Encryption: data in transit (TLS 1.3+) and at rest (AES-256).',
             'Access controls: role-based permissions, multi-factor authentication for Admins, and principle of least privilege.',
-            'Secure payments: M-Pesa STK Push handled via licensed payment rails; Switch6 never stores raw credentials.',
+            'Secure payments: M-Pesa STK Push handled via licensed payment rails; DimbaCast never stores raw credentials.',
             'Audit trails: immutable logs for sensitive actions including Admin impersonation.',
             'Regular testing: vulnerability scans, penetration tests, and security reviews.',
             'Staff training: confidentiality agreements and data protection training for all team members.',
@@ -255,7 +255,7 @@ const sections: Section[] = [
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-[13px] text-[color:var(--muted)])">No system is 100% secure. If you suspect unauthorised access, notify us immediately at <a href="mailto:security@switch6.io" className="text-[color:var(--red)] no-underline hover:underline">security@switch6.io</a>.</p>
+        <p className="mt-3 text-[13px] text-[color:var(--muted)])">No system is 100% secure. If you suspect unauthorised access, notify us immediately at <a href="mailto:security@dimbacast.io" className="text-[color:var(--red)] no-underline hover:underline">security@dimbacast.io</a>.</p>
       </>
     ),
   },
@@ -265,7 +265,7 @@ const sections: Section[] = [
     title: '9. International Data Transfers',
     content: (
       <>
-        <p>Switch6 is headquartered in Kenya. Your information may be transferred to and processed in countries other than your own, including jurisdictions with different data protection standards.</p>
+        <p>DimbaCast is headquartered in Kenya. Your information may be transferred to and processed in countries other than your own, including jurisdictions with different data protection standards.</p>
         <p className="mt-3">When we transfer data internationally, we ensure appropriate safeguards are in place, such as:</p>
         <ul className="mt-3 space-y-2 list-none">
           {[
@@ -325,7 +325,7 @@ const sections: Section[] = [
     content: (
       <>
         <p>The Service is intended for users aged 18 and over. We do not knowingly collect personal data from children under 18.</p>
-        <p className="mt-3">If you believe a minor has provided us with personal data, please contact <a href="mailto:privacy@switch6.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@switch6.io</a> immediately. We will take steps to delete such information promptly.</p>
+        <p className="mt-3">If you believe a minor has provided us with personal data, please contact <a href="mailto:privacy@dimbacast.io" className="text-[color:var(--green)] no-underline hover:underline">privacy@dimbacast.io</a> immediately. We will take steps to delete such information promptly.</p>
       </>
     ),
   },
@@ -361,10 +361,10 @@ const sections: Section[] = [
         <p>For questions, requests, or concerns about this Privacy Policy or our data practices:</p>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           {[
-            { label: 'General Privacy', email: 'privacy@switch6.io', desc: 'Data rights, policy questions, consent management' },
-            { label: 'Security Issues',  email: 'security@switch6.io', desc: 'Suspected breaches, vulnerability reports' },
-            { label: 'Legal Compliance', email: 'legal@switch6.io', desc: 'GDPR, data processing agreements, legal requests' },
-            { label: 'Data Deletion',   email: 'privacy@switch6.io', desc: 'Account deletion, data erasure requests' },
+            { label: 'General Privacy', email: 'privacy@dimbacast.io', desc: 'Data rights, policy questions, consent management' },
+            { label: 'Security Issues',  email: 'security@dimbacast.io', desc: 'Suspected breaches, vulnerability reports' },
+            { label: 'Legal Compliance', email: 'legal@dimbacast.io', desc: 'GDPR, data processing agreements, legal requests' },
+            { label: 'Data Deletion',   email: 'privacy@dimbacast.io', desc: 'Account deletion, data erasure requests' },
           ].map(({ label, email, desc }) => (
             <div key={label} className="flex flex-col gap-1.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] p-3.5">
               <div className="flex items-center justify-between">
@@ -403,12 +403,12 @@ export default function PrivacyPolicyPage() {
                   <div className="grid place-items-center rounded-lg w-8 h-8 bg-gradient-to-br from-blue-600 to-green-600">
                     <Radio size={16} color="#fff" />
                   </div>
-                  <span className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Switch6 Broadcast Studio</span>
+                  <span className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">DimbaCast Broadcast Studio</span>
                 </div>
                 <p className="mt-1 text-[13px] text-[color:var(--muted)]">Effective date: {EFFECTIVE_DATE}</p>
               </div>
               <div className="flex flex-col gap-1.5 items-end shrink-0">
-                <DownloadPdfButton fileName="Switch6-Privacy-Policy" />
+                <DownloadPdfButton fileName="DimbaCast-Privacy-Policy" />
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-blue-500/30 bg-blue-500/10 text-[color:var(--blue)]">
                   <Lock size={12} /> Your data, protected
                 </span>
@@ -425,7 +425,7 @@ export default function PrivacyPolicyPage() {
                 'We collect account, usage, and payment data to provide and improve the Service.',
                 'Your data is used for service delivery, security, analytics, and communication—with your consent where required.',
                 'We do not sell personal data. Sharing occurs only with service providers, for legal compliance, or with your permission.',
-                'You have rights to access, correct, delete, or port your data. Contact privacy@switch6.io to exercise them.',
+                'You have rights to access, correct, delete, or port your data. Contact privacy@dimbacast.io to exercise them.',
                 'Data is encrypted, access-controlled, and retained only as long as necessary.',
                 'This policy may change; we will notify you of material updates in advance.',
               ].map((item, i) => (
@@ -470,7 +470,7 @@ export default function PrivacyPolicyPage() {
           {/* Footer */}
           <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] px-4 py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-[12px] text-[color:var(--muted)]">
-              Switch6 Broadcast Studio · Privacy Policy effective {EFFECTIVE_DATE}
+              DimbaCast Broadcast Studio · Privacy Policy effective {EFFECTIVE_DATE}
             </span>
             <div className="flex gap-3">
               <Link href="/terms" className="text-[12px] text-[color:var(--muted)] no-underline hover:text-[color:var(--text)]">Terms of Service</Link>

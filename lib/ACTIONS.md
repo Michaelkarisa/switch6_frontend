@@ -14,6 +14,7 @@ One word, one meaning, on every dashboard. Before adding a button, find its word
 | **Flag** | Content admin marks a match for misconduct. It earns its broadcaster no ad revenue until the flag is cleared | Flag match, Clear flag |
 | **Revoke** | Withdraw a permission or a subscription | Revoke leagues |
 | **Cancel** | Close a dialog without doing anything, or stop something in progress (a subscription) | |
+| **Pay** | Pay for something you are about to use. A match card's "Pay for this match" opens pay-per-match with that match chosen | Pay for this match |
 | **Review & decide** | Open the full record before approving or rejecting | Advertisers |
 | **Change** | Pick a different value in a picker | Change club |
 
@@ -31,6 +32,7 @@ Icons (same on every dashboard, see `ACTION_ICON` in `lib/actions.ts`)
 | Flag | shield with an alert |
 | View | eye |
 | Replay | play |
+| Pay | card |
 | Add | plus in a circle |
 
 Rules

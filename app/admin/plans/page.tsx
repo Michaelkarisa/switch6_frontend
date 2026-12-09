@@ -164,11 +164,9 @@ export default function AdminPlansPage() {
                   <span className="text-[13px] font-normal text-[color:var(--muted)] ml-1">/ {plan.duration_days}d</span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[color:var(--muted)]">
-                  <span>Max matches: {plan.max_matches ?? '∞'}</span>
-                  <span>Per match: {plan.match_price != null ? `KES ${plan.match_price.toLocaleString()}` : 'not sold'}</span>
+                  <span>Per match: {plan.effective_match_price != null ? `KES ${plan.effective_match_price.toLocaleString()}${plan.match_price == null ? ' (auto)' : ''}` : 'not sold'}</span>
                   <span>Max cameras: {plan.max_cameras ?? '∞'}</span>
                   <span>Ads: {plan.ads_enabled ? '✓' : '✗'}</span>
-                  <span>Analytics: {plan.analytics_enabled ? '✓' : '✗'}</span>
                    {plan.quality.map((q)=>(
                     <span>Quality: {q?? 720}p</span>
                    ))} 
@@ -331,23 +329,21 @@ export default function AdminPlansPage() {
                   { key: 'name',          label: 'Name',              type: 'text'   },
                   { key: 'description',   label: 'Description',       type: 'text'   },
                   { key: 'price',         label: 'Monthly price',     type: 'number' },
-                  { key: 'match_price',   label: 'Price per match',   type: 'number' },
+                  { key: 'match_price',   label: 'Price per match (blank = monthly ÷ matches a month)', type: 'number' },
                   { key: 'duration_days', label: 'Duration (days)',   type: 'number' },
-                  { key: 'max_matches',   label: 'Max matches',       type: 'number' },
                   { key: 'max_cameras',   label: 'Max cameras',       type: 'number' },
                   { key: 'currency',      label: 'Currency',          type: 'text' },
                 ].map(({ key, label, type }) => (
                   <div key={key}>
                     <label className="block text-[11px] font-semibold text-[color:var(--muted)] uppercase tracking-[.05em] mb-1">{label}</label>
                     <input type={type} value={(planForm as Record<string, unknown>)[key] as string ?? ''}
-                      onChange={e => setPlanForm(f => f ? { ...f, [key]: type === 'number' ? Number(e.target.value) : e.target.value } : null)}
+                      onChange={e => setPlanForm(f => f ? { ...f, [key]: type === 'number' ? (e.target.value === '' && key === 'match_price' ? null : Number(e.target.value)) : e.target.value } : null)}
                       className="w-full h-9 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[13px] text-[color:var(--text)] outline-none" />
                   </div>
                 ))}
                 <div className="flex gap-4">
                   {[
                     { key: 'ads_enabled',       label: 'Ads enabled'       },
-                    { key: 'analytics_enabled', label: 'Analytics enabled' },
                     { key: 'is_active',         label: 'Active'            },
                   ].map(({ key, label }) => (
                     <label key={key} className="flex items-center gap-2 text-[13px] text-[color:var(--text)] cursor-pointer">

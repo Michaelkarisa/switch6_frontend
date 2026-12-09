@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PageShell, MatchesListSkeleton, EmptyState, StatusBadge, Icon } from '@/components/ui';
-import { UserPrefs, getMatchesByAuthorId, getReceivedSharedLineups, importSharedLineup, deleteSharedLineup, type MatchData, type ShareLineupData } from '@/lib/api';
+import { UserPrefs, getBillingOptions, getMatchesByAuthorId, getReceivedSharedLineups, importSharedLineup, deleteSharedLineup, type MatchData, type ShareLineupData } from '@/lib/api';
 import { useQuery, qk, patchQuery, optimistic, invalidateQueries } from '@/lib/query';
 import { useViewState } from '@/lib/view-state';
 import { useRoleGuard, usePermissions } from '@/lib/auth';
@@ -56,6 +56,9 @@ export default function MatchesPage() {
   const can    = usePermissions();
 
   // Filter / search / page are remembered, so coming back from a match restores the list as you left it.
+  // An admin pilot can switch pay-per-match off for some clubs; then the match card has no Pay button.
+  const billingQ = useQuery('pay:billing-options', getBillingOptions, { staleTime: 60_000 });
+  const perMatchOn = billingQ.data?.per_match !== false;
   const [filter, setFilter] = useViewState('matches:filter', 'all');
   const [search, setSearch] = useViewState('matches:search', '');
   const [page,   setPage]   = useViewState('matches:page', 1);
@@ -226,6 +229,12 @@ export default function MatchesPage() {
                       <Link href={`/matches/${match.slug}/edit`} title="Edit match" aria-label="Edit match"
                         className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-[color:var(--surface2)] text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface3)] transition-colors sm:w-8 sm:h-8">
                         <Icon name="edit" size={13} />
+                      </Link>
+                    )}
+                    {perMatchOn && ['scheduled', 'upcoming', 'live'].includes((match.status ?? '').toLowerCase()) && !match.is_league_fixture && (
+                      <Link href={`/payment?match=${match.id}`} title="Pay for this match (video quality and ads)" aria-label="Pay for this match"
+                        className="tap w-7 h-7 grid place-items-center rounded-lg no-underline bg-green-500/10 text-[color:var(--green)] hover:bg-green-500/20 transition-colors sm:w-8 sm:h-8">
+                        <Icon name="payment" size={13} />
                       </Link>
                     )}
                     {match.status === 'completed' && (

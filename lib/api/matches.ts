@@ -106,6 +106,18 @@ export interface UpdateMatchPayload {
 // NEW TYPES — append after existing AdAnalyticsData interface in lib/api.ts
 // ─────────────────────────────────────────────────────────────────────────────
 
+export interface PlatformViews {
+  peak_concurrent:  number;
+  peak_minute:      number | null;
+  avg_concurrent:   number;
+  first_half_peak:  number;
+  second_half_peak: number;
+  extra_time_peak:  number;
+  /** Total views the platform reports (null until it reports one). Different platforms define this differently. */
+  total_views:      number | null;
+  total_views_at:   string | null;
+}
+
 /** Per-match analytics returned by MatchAnalyticsService::forMatch() */
 export interface MatchAnalyticsData {
   overview: {
@@ -117,19 +129,24 @@ export interface MatchAnalyticsData {
     match_date:      string;
     home_score:      number;
     away_score:      number;
-    total_views:     number;
-    unique_views:  number;
-    anonymous_views: number;
+    platforms:       string[];
     total_ad_events: number;
     ad_impressions:  number;
   };
+  /** Audience is reported per platform and never added together. */
   views: {
-    peak_views:          number;
-    views_first_half:    number;
-    views_second_half:   number;
-    views_extra_time:    number;
+    platforms: Record<string, PlatformViews>;
   };
-  timeline:    { minute: number; views: number }[];
+  timeline:    Record<string, { minute: number; concurrent: number }[]>;
+  /** Audience on each platform when each logged match event happened. */
+  events: {
+    type:         string | null;
+    match_period: string | null;
+    minute:       number | null;
+    minute_label: string | null;
+    occurred_at:  string | null;
+    platforms:    Record<string, { concurrent: number | null; total: number | null }>;
+  }[];
   ads: {
     impressions:           number;
     plays:                 number;
@@ -141,8 +158,8 @@ export interface MatchAnalyticsData {
     by_platform:           Record<string, number>;
   };
   ad_timeline:  { minute: number; impressions: number }[];
-  engagement:   { segment: string; views: number }[];
-  peak_minutes: { minute: number; views: number }[];
+  engagement:   Record<string, { segment: string; concurrent: number }[]>;
+  peak_minutes: Record<string, { minute: number; concurrent: number }[]>;
   device_split: {
     devices:  Record<string, number>;
     browsers: Record<string, number>;
@@ -253,13 +270,20 @@ export async function removeGoal(scorerId: string): Promise<void> {
 export interface ReplayEvent {
   type: string;                 // goal | card | substitute | foul | switch | ...
   minute: number | null;
+  /** the minute as shown: "32'", or "45+2'" in stoppage time. Worked out on the server from match_time. */
+  minute_label: string | null;
+  /** seconds since kick-off (a 90-minute match runs 0-5400) */
+  match_time: number | null;
+  /** before_match | first_half | halftime | second_half | extra_time | penalties | fulltime */
+  period: string | null;
+  /** where the event sits in the recording, from the server timestamp: what "Watch" jumps to */
+  recording_seconds: number | null;
   club: string | null;
   club_id?: string | null;
   player: string | null;
   assist: string | null;
   detail: string | null;
-  seconds: number | null;
-  /** true when `seconds` is a position in the recording, so "jump to" is accurate */
+  /** true when recording_seconds is known, so "Watch" can jump there */
   in_recording: boolean;
 }
 export interface MatchReplay {

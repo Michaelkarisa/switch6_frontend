@@ -672,3 +672,63 @@ export async function adminFlagMatch(matchId: string, reason: string): Promise<v
 export async function adminClearMatchFlag(matchId: string, note: string): Promise<void> {
   await apiFetch(`${A}/matches/${matchId}/flag`, { method: 'DELETE', body: JSON.stringify({ note }) }, true);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Feature restrictions: switch a feature off to stop misuse (all broadcasters, one, or by criteria like streaming to YouTube/Facebook)
+// ─────────────────────────────────────────────────────────────────────────────
+/** all · selected (hand-picked group) · sample (an A/B split by percentage) · criteria (streams to…) · broadcaster (one person; older records) */
+export type RestrictionScope = 'all' | 'broadcaster' | 'selected' | 'sample' | 'criteria';
+export interface RestrictionOptions {
+  features: { key: string; label: string; description: string; /** 'billing' = a pilot of how clubs pay */ group?: string; /** false = broadcasters are not told */ notify?: boolean }[];
+  platforms: { key: string; label: string }[];
+}
+export interface AdminRestriction {
+  id: string; feature: string; feature_label: string; scope: RestrictionScope;
+  user: { id: string; name: string; email: string } | null;
+  criteria: { streams_to?: string[]; user_ids?: string[]; percent?: number; group?: 'A' | 'B' } | null;
+  group?: string | null;
+  /** the first few names of a hand-picked group */
+  selected?: string[];
+  /** billing pilots: what the group bought since it began */
+  pilot?: PilotStats | null;
+  reason: string; is_active: boolean;
+  created_by: string | null; created_at: string | null;
+  lifted_by: string | null; lifted_at: string | null; lift_note: string | null;
+}
+export interface PilotStats {
+  broadcasters: number; since: string | null;
+  monthly: { purchases: number; kes: number; buyers: number };
+  per_match: { purchases: number; kes: number; buyers: number };
+}
+export interface RestrictionInput {
+  feature: string; scope: RestrictionScope; user_id?: string;
+  criteria?: { streams_to?: string[]; user_ids?: string[]; percent?: number; group?: 'A' | 'B' };
+  reason?: string;
+}
+export interface RestrictionPreview {
+  broadcasters: number; matches_with_revenue?: number; earnings_withheld?: number;
+  /** billing pilots */
+  with_active_subscription?: number; without_payment_option?: number;
+}
+
+export async function adminGetRestrictionOptions(): Promise<RestrictionOptions> {
+  const { data } = await apiFetch<RestrictionOptions>(`${A}/restrictions/options`, {}, true);
+  return data;
+}
+export async function adminGetRestrictions(params: Record<string, string>): Promise<Paginated<AdminRestriction>> {
+  const { data, meta } = await apiFetch<AdminRestriction[] | { data: AdminRestriction[]; current_page: number; per_page: number; total: number; last_page: number; from: number | null; to: number | null }>(`${A}/restrictions?${new URLSearchParams(params)}`, {}, true);
+  // Flat list + meta is the norm; also accept a paginator nested inside `data`.
+  if (Array.isArray(data)) return { data, meta: meta as Paginated<unknown>['meta'] };
+  const { data: rows, ...nested } = (data ?? {}) as { data?: AdminRestriction[] } & Record<string, unknown>;
+  return { data: Array.isArray(rows) ? rows : [], meta: ((meta && Object.keys(meta).length ? meta : nested) as unknown) as Paginated<unknown>['meta'] };
+}
+export async function adminPreviewRestriction(input: RestrictionInput): Promise<RestrictionPreview> {
+  const { data } = await apiFetch<RestrictionPreview>(`${A}/restrictions/preview`, { method: 'POST', body: JSON.stringify(input) }, true);
+  return data;
+}
+export async function adminCreateRestriction(input: RestrictionInput): Promise<void> {
+  await apiFetch(`${A}/restrictions`, { method: 'POST', body: JSON.stringify(input) }, true);
+}
+export async function adminLiftRestriction(id: string, note: string): Promise<void> {
+  await apiFetch(`${A}/restrictions/${id}/lift`, { method: 'POST', body: JSON.stringify({ note }) }, true);
+}

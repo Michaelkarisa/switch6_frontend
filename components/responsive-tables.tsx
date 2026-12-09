@@ -5,9 +5,10 @@ import { useEffect } from 'react';
 /**
  * Wide tables on a phone: show only the important columns and pin the first two so you always know which row you are on.
  *
- *  • Pinned: columns 1 and 2 stay put while the rest scrolls sideways, but only while together they take at most HALF the
- *            screen width. If they would take more, only column 1 is pinned (and capped at half), so the scrolling
- *            columns always have room.
+ *  • Pinned: columns 1 and 2 stay put while the rest scrolls sideways. The pinned part may take at most HALF of the table's
+ *            visible width, whether it is two columns or one. If two columns would take more than half, only column 1 is
+ *            pinned; if column 1 alone is wider than half it is cut off with an ellipsis. The scrolling columns always keep
+ *            at least half of the width.
  *  • Shown:  the pinned columns, an "Actions" column, and the ones the table lists in data-keep="3,7" (1-based; "last" works too).
  *            Tables of 5 columns or fewer show everything.
  *  • A small "Show all columns" button on the table brings the hidden ones back.
@@ -34,22 +35,34 @@ export function ResponsiveTables() {
       (table.dataset.keep ?? '').split(',').map(t => t.trim()).filter(Boolean).forEach(t => keep.add(t === 'last' ? n : Number(t)));
       heads.forEach((h, i) => { if (/^actions?$/i.test((h.textContent ?? '').trim())) keep.add(i + 1); });
 
-      Array.from(table.rows).forEach(row => {
-        if (row.cells.length !== n) return;            // empty-state and spanning rows are left alone
-        Array.from(row.cells).forEach((cell, i) => {
-          cell.classList.toggle('m-hide', hideExtra && !keep.has(i + 1));
-          cell.classList.toggle('m-nw', i < 2);                 // one line each, so their width is stable and measurable
-          if (pin) cell.classList.toggle('m-pin1', i === 0);
-        });
-      });
+      const rows = Array.from(table.rows).filter(r => r.cells.length === n);   // empty-state and spanning rows are left alone
+      rows.forEach(row => Array.from(row.cells).forEach((cell, i) => {
+        cell.classList.toggle('m-hide', hideExtra && !keep.has(i + 1));
+        cell.classList.toggle('m-nw', i < 2);                   // one line each, so their width is real and measurable
+      }));
 
       if (pin) {
-        // Both pinned columns fit in half the screen? Then pin both. If not, pin only the first so the rest has room.
-        const w1 = heads[0].getBoundingClientRect().width;
-        const w2 = heads[1].getBoundingClientRect().width;
-        const both = window.innerWidth >= 768 || w1 + w2 <= window.innerWidth * 0.5;
-        Array.from(table.rows).forEach(row => { if (row.cells.length === n) row.cells[1].classList.toggle('m-pin2', both); });
-        table.style.setProperty('--m-pin2-left', `${w1}px`);
+        // Start from the natural widths: undo any earlier pin and cap.
+        rows.forEach(r => [0, 1].forEach(i => r.cells[i].classList.remove('m-pin1', 'm-pin2', 'm-cap')));
+        heads[0].style.width = heads[0].style.minWidth = heads[0].style.maxWidth = '';
+
+        if (window.innerWidth < 768) {
+          // The limit is half of the TABLE'S visible width (the scroll area it sits in), for one pinned column or two.
+          const wrap = table.closest('.overflow-x-auto') ?? table.parentElement;
+          const avail = wrap?.clientWidth || window.innerWidth;
+          const half = avail / 2;
+          const w1 = heads[0].getBoundingClientRect().width;
+          const w2 = heads[1].getBoundingClientRect().width;
+          const both = w1 + w2 <= half;                          // pin both only while together they fit in half
+
+          rows.forEach(r => { r.cells[0].classList.add('m-pin1'); if (both) r.cells[1].classList.add('m-pin2'); });
+          if (!both && w1 > half) {                              // the first column alone may take at most half
+            // The header cell holds the width (fixed, so the column can't collapse); the body cells then truncate to it.
+            heads[0].style.width = heads[0].style.minWidth = heads[0].style.maxWidth = `${half}px`;
+            rows.forEach(r => { if (r !== headRow) r.cells[0].classList.add('m-cap'); });
+          }
+          table.style.setProperty('--m-pin2-left', `${heads[0].getBoundingClientRect().width}px`);
+        }
       }
 
       // The way back to the hidden columns.

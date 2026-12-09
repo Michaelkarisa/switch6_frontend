@@ -32,7 +32,7 @@ export interface NotificationState {
 
 export const POLL_INTERVAL_MS = 5000;
 const PAGE_SIZE = 10;
-const EVENT_NAME = 'switch6:notifications';
+const EVENT_NAME = 'dimbacast:notifications';
 
 let state: NotificationState = { items: [], unread: 0, hasMore: false, loadingMore: false, loadedPages: 1 };
 let timer: ReturnType<typeof setInterval> | null = null;

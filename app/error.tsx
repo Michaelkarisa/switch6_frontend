@@ -12,7 +12,7 @@ export default function Error({
 }) {
   useEffect(() => {
     // Log to error reporting service in production
-    console.error('[Switch6 Error Boundary]', error);
+    console.error('[DimbaCast Error Boundary]', error);
   }, [error]);
 
   return (

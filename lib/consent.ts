@@ -2,8 +2,8 @@
 
 /** Cookie / local-storage consent. "essential" = sign-in, theme and security only; "all" also allows usage analytics. */
 export type Consent = 'essential' | 'all';
-const KEY = 'switch6-cookie-consent';
-const EVENT = 'switch6-consent-changed';
+const KEY = 'dimbacast-cookie-consent';
+const EVENT = 'dimbacast-consent-changed';
 
 export function getConsent(): Consent | null {
   try { const v = localStorage.getItem(KEY); return v === 'essential' || v === 'all' ? v : null; } catch { return null; }

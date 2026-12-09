@@ -9,29 +9,29 @@ export let AUTH_TOKEN: string | null = null;
 
 export function setAuthToken(token: string | null) {
   // A different token means a different user (login, logout, impersonation): drop every cached screen.
-  const previous = AUTH_TOKEN ?? (typeof window !== 'undefined' ? localStorage.getItem('switch6-token') : null);
+  const previous = AUTH_TOKEN ?? (typeof window !== 'undefined' ? localStorage.getItem('dimbacast-token') : null);
   AUTH_TOKEN = token;
   if (previous !== token) resetAllCaches();
   if (typeof window !== 'undefined') {
      const isDev = process.env.NODE_ENV === 'development';
-      document.cookie = `switch6-token=${token}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
-    if (token) localStorage.setItem('switch6-token', token);
-    else        localStorage.removeItem('switch6-token');
+      document.cookie = `dimbacast-token=${token}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
+    if (token) localStorage.setItem('dimbacast-token', token);
+    else        localStorage.removeItem('dimbacast-token');
   }
 }
 
 export function setRoleCookie(role: string) {
   if (typeof window !== 'undefined') {
     const isDev = process.env.NODE_ENV === 'development';
-    document.cookie = `switch6-role=${role}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
+    document.cookie = `dimbacast-role=${role}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
     // ✅ Save for all roles (or remove the condition entirely)
-    localStorage.setItem('switch6-role', role);
+    localStorage.setItem('dimbacast-role', role);
   }
 }
 
 export function getAuthToken(): string | null {
   if (AUTH_TOKEN) return AUTH_TOKEN;
-  if (typeof window !== 'undefined') return localStorage.getItem('switch6-token');
+  if (typeof window !== 'undefined') return localStorage.getItem('dimbacast-token');
   return null;
 }
 
@@ -113,18 +113,18 @@ export interface UserData {
 export const UserPrefs = {
   save(user: UserData) {
     if (typeof window === 'undefined') return;
-    localStorage.setItem('switch6-user', JSON.stringify(user));
+    localStorage.setItem('dimbacast-user', JSON.stringify(user));
   },
   get(): UserData | null {
     if (typeof window === 'undefined') return null;
     try {
-      const raw = localStorage.getItem('switch6-user');
+      const raw = localStorage.getItem('dimbacast-user');
       return raw ? (JSON.parse(raw) as UserData) : null;
     } catch { return null; }
   },
   clear() {
     if (typeof window === 'undefined') return;
-    localStorage.removeItem('switch6-user');
+    localStorage.removeItem('dimbacast-user');
     setAuthToken(null);
   },
 };

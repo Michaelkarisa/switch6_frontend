@@ -23,7 +23,7 @@ const sections: Section[] = [
     title: '1. Acceptance of Terms',
     content: (
       <>
-        <p>By creating an account, accessing, or using the Switch6 Broadcast Studio platform (&ldquo;the Service&rdquo;), you confirm that you have read, understood, and agree to be bound by these Terms of Service (&ldquo;Terms&rdquo;).</p>
+        <p>By creating an account, accessing, or using the DimbaCast Broadcast Studio platform (&ldquo;the Service&rdquo;), you confirm that you have read, understood, and agree to be bound by these Terms of Service (&ldquo;Terms&rdquo;).</p>
         <p className="mt-3">If you are using the Service on behalf of an organisation (a club, broadcaster, or media company), you represent that you have authority to bind that organisation to these Terms. In that case, &ldquo;you&rdquo; refers to both you individually and the organisation.</p>
         <p className="mt-3 font-semibold text-[color:var(--text)]">If you do not agree to these Terms, you must not register or use the Service.</p>
       </>
@@ -35,7 +35,7 @@ const sections: Section[] = [
     title: '2. Description of Service',
     content: (
       <>
-        <p>Switch6 is a professional sports broadcast management platform that provides tools for:</p>
+        <p>DimbaCast is a professional sports broadcast management platform that provides tools for:</p>
         <ul className="mt-3 space-y-2 list-none">
           {[
             ['Broadcasters', 'Match creation, squad management, lineup building, live stream status monitoring, and overlay control.'],
@@ -64,7 +64,7 @@ const sections: Section[] = [
             'Provide accurate, complete, and current registration information.',
             'Maintain the security of your password and immediately notify us of any unauthorised access.',
             'Not share login credentials with any other person.',
-            'Not create more than one account without prior written consent from Switch6.',
+            'Not create more than one account without prior written consent from DimbaCast.',
           ].map((item, i) => (
             <li key={i} className="flex gap-3">
               <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--green)] shrink-0 mt-[7px]" />
@@ -72,7 +72,7 @@ const sections: Section[] = [
             </li>
           ))}
         </ul>
-        <p className="mt-3">You are solely responsible for all activity that occurs under your account. Switch6 is not liable for any loss arising from unauthorised account use.</p>
+        <p className="mt-3">You are solely responsible for all activity that occurs under your account. DimbaCast is not liable for any loss arising from unauthorised account use.</p>
       </>
     ),
   },
@@ -119,7 +119,7 @@ const sections: Section[] = [
     title: '5. User Content and Uploads',
     content: (
       <>
-        <p>You retain ownership of content you upload to the platform (&ldquo;User Content&rdquo;), including advertisement creatives, team logos, and match data. By uploading User Content, you grant Switch6 a non-exclusive, worldwide, royalty-free licence to store, process, and display that content solely to provide the Service.</p>
+        <p>You retain ownership of content you upload to the platform (&ldquo;User Content&rdquo;), including advertisement creatives, team logos, and match data. By uploading User Content, you grant DimbaCast a non-exclusive, worldwide, royalty-free licence to store, process, and display that content solely to provide the Service.</p>
         <p className="mt-3">You represent and warrant that your User Content:</p>
         <ul className="mt-3 space-y-2 list-none">
           {[
@@ -136,7 +136,7 @@ const sections: Section[] = [
             </li>
           ))}
         </ul>
-        <p className="mt-3">Switch6 reserves the right to remove User Content that violates these Terms without notice.</p>
+        <p className="mt-3">DimbaCast reserves the right to remove User Content that violates these Terms without notice.</p>
       </>
     ),
   },
@@ -188,7 +188,7 @@ const sections: Section[] = [
           </div>
           <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] p-3.5">
             <div className="text-[13px] font-semibold text-[color:var(--text)] mb-1.5">Refund policy</div>
-            <p className="text-[13px]">Payments are non-refundable once a campaign has been activated or a subscription period has commenced. Refunds may be considered at our sole discretion in cases of platform error. To request a refund, contact <a href="mailto:billing@switch6.io" className="text-[color:var(--green)] no-underline">billing@switch6.io</a> within 7 days.</p>
+            <p className="text-[13px]">Payments are non-refundable once a campaign has been activated or a subscription period has commenced. Refunds may be considered at our sole discretion in cases of platform error. To request a refund, contact <a href="mailto:billing@dimbacast.io" className="text-[color:var(--green)] no-underline">billing@dimbacast.io</a> within 7 days.</p>
           </div>
         </div>
       </>
@@ -200,9 +200,9 @@ const sections: Section[] = [
     title: '8. Intellectual Property',
     content: (
       <>
-        <p>All rights, title, and interest in the Switch6 platform — including but not limited to the software, design, brand marks, logos, APIs, documentation, and proprietary workflows — are and remain the exclusive property of Switch6 and its licensors.</p>
+        <p>All rights, title, and interest in the DimbaCast platform — including but not limited to the software, design, brand marks, logos, APIs, documentation, and proprietary workflows — are and remain the exclusive property of DimbaCast and its licensors.</p>
         <p className="mt-3">Nothing in these Terms transfers any intellectual property rights to you. You are granted only a limited, non-exclusive, non-transferable, revocable licence to use the Service in accordance with these Terms.</p>
-        <p className="mt-3">You may not use the &ldquo;Switch6&rdquo; name, logo, or any similar marks in any manner likely to cause confusion, without prior written consent.</p>
+        <p className="mt-3">You may not use the &ldquo;DimbaCast&rdquo; name, logo, or any similar marks in any manner likely to cause confusion, without prior written consent.</p>
       </>
     ),
   },
@@ -218,9 +218,9 @@ const sections: Section[] = [
           {[
             'We do not sell personal data to third parties.',
             'We use industry-standard encryption for data at rest and in transit.',
-            'Payment processing is handled by licensed M-Pesa payment rails — Switch6 does not store raw payment credentials.',
+            'Payment processing is handled by licensed M-Pesa payment rails — DimbaCast does not store raw payment credentials.',
             'Admin impersonation of user accounts is logged in an immutable audit trail.',
-            'You may request deletion of your personal data by contacting privacy@switch6.io, subject to legal retention obligations.',
+            'You may request deletion of your personal data by contacting privacy@dimbacast.io, subject to legal retention obligations.',
           ].map((item, i) => (
             <li key={i} className="flex gap-3">
               <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--blue)] shrink-0 mt-[7px]" />
@@ -261,7 +261,7 @@ const sections: Section[] = [
     content: (
       <>
         <p>The Service is provided <strong className="text-[color:var(--text)]">&ldquo;as is&rdquo;</strong> and <strong className="text-[color:var(--text)]">&ldquo;as available&rdquo;</strong> without warranty of any kind, either express or implied, including warranties of merchantability, fitness for a particular purpose, or non-infringement.</p>
-        <p className="mt-3">To the maximum extent permitted by law, Switch6 and its directors, employees, and agents shall not be liable for:</p>
+        <p className="mt-3">To the maximum extent permitted by law, DimbaCast and its directors, employees, and agents shall not be liable for:</p>
         <ul className="mt-3 space-y-2 list-none">
           {[
             'Indirect, incidental, special, consequential, or punitive damages.',
@@ -275,7 +275,7 @@ const sections: Section[] = [
             </li>
           ))}
         </ul>
-        <p className="mt-3">Our total aggregate liability for any claim shall not exceed the amount you paid to Switch6 in the 30 days preceding the claim.</p>
+        <p className="mt-3">Our total aggregate liability for any claim shall not exceed the amount you paid to DimbaCast in the 30 days preceding the claim.</p>
       </>
     ),
   },
@@ -335,10 +335,10 @@ const sections: Section[] = [
         <p>If you have questions, concerns, or legal enquiries regarding these Terms, please contact us:</p>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           {[
-            { label: 'General',       email: 'hello@switch6.io' },
-            { label: 'Legal',         email: 'legal@switch6.io' },
-            { label: 'Billing',       email: 'billing@switch6.io' },
-            { label: 'Privacy/GDPR',  email: 'privacy@switch6.io' },
+            { label: 'General',       email: 'hello@dimbacast.io' },
+            { label: 'Legal',         email: 'legal@dimbacast.io' },
+            { label: 'Billing',       email: 'billing@dimbacast.io' },
+            { label: 'Privacy/GDPR',  email: 'privacy@dimbacast.io' },
           ].map(({ label, email }) => (
             <div key={label} className="flex items-center gap-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] px-3.5 py-3">
               <div>
@@ -372,12 +372,12 @@ export default function TermsPage() {
                   <div className="grid place-items-center rounded-lg w-8 h-8 bg-gradient-to-br from-blue-600 to-green-600">
                     <Radio size={16} color="#fff" />
                   </div>
-                  <span className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Switch6 Broadcast Studio</span>
+                  <span className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">DimbaCast Broadcast Studio</span>
                 </div>
                 <p className="mt-1 text-[13px] text-[color:var(--muted)]">Effective date: {EFFECTIVE_DATE}</p>
               </div>
               <div className="flex flex-col gap-1.5 items-end shrink-0">
-                <DownloadPdfButton fileName="Switch6-Terms-of-Service" />
+                <DownloadPdfButton fileName="DimbaCast-Terms-of-Service" />
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-green-500/30 bg-green-500/10 text-[color:var(--green)]">
                   <ShieldCheck size={12} /> Legally binding
                 </span>
@@ -391,10 +391,10 @@ export default function TermsPage() {
             <p className="text-[13px] font-semibold text-[color:var(--text)] mb-2">Summary (not a substitute for reading the full terms):</p>
             <ul className="space-y-1.5">
               {[
-                'You must be 18+ and agree to these terms to use Switch6.',
-                'Two account types are open to the public: Broadcaster and Advertiser, each with defined permissions. Administrator accounts are reserved for Switch6 staff.',
+                'You must be 18+ and agree to these terms to use DimbaCast.',
+                'Two account types are open to the public: Broadcaster and Advertiser, each with defined permissions. Administrator accounts are reserved for DimbaCast staff.',
                 'Payments are in KES via M-Pesa; subscriptions auto-renew; ad payments are non-refundable once activated.',
-                'You own your uploaded content but grant Switch6 licence to process it to provide the Service.',
+                'You own your uploaded content but grant DimbaCast licence to process it to provide the Service.',
                 'Prohibited conduct includes hacking, impersonation, and match-fixing-related activity.',
                 'Our liability is capped at 30 days of your payments. The Service is provided "as is".',
                 'Governed by the laws of Kenya.',
@@ -440,7 +440,7 @@ export default function TermsPage() {
           {/* Footer */}
           <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] px-4 py-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-[12px] text-[color:var(--muted)]">
-              Switch6 Broadcast Studio · Terms effective {EFFECTIVE_DATE}
+              DimbaCast Broadcast Studio · Terms effective {EFFECTIVE_DATE}
             </span>
             <div className="flex gap-3">
               <Link href="/register" className="text-[12px] text-[color:var(--green)] no-underline hover:underline font-medium">Create account</Link>
