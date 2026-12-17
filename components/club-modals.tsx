@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon, Btn } from '@/components/ui';
 import { ImagePicker } from '@/components/image-picker';
+import { PositionSelect } from '@/components/position-select';
+import { normalisePosition } from '@/lib/positions';
 import type { BroadcasterOption } from '@/lib/api';
 import { searchBroadcastersCached } from '@/lib/queries';
 import { getDraft, setDraft } from '@/lib/drafts';
@@ -306,7 +308,7 @@ export function TransferModal({ kind, name, draftKey, error, onTransfer, onClose
 }
 
 /* ─── Add player / manager ───────────────────────────────────── */
-const POSITIONS = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward'];
+const DEFAULT_POSITION = 'CM';
 type MemberDraft = {
   name: string; position: string; jersey: string; age: string; nationality: string; phone: string;
   nick_name: string; role: string; market_value: string;
@@ -319,7 +321,7 @@ export function AddMemberModal({ clubName, initialRole, draftKey, error: initial
   const [role, setRole] = useState<'player' | 'manager'>(initialRole);
   const [photo, setPhoto] = useState<File | null>(null);
   const [f, setF] = useState<MemberDraft>(() =>
-    getDraft<MemberDraft>(draftKey) ?? { name: '', position: POSITIONS[2], jersey: '', age: '', nationality: '', phone: '', nick_name: '', role: '', market_value: '' });
+    getDraft<MemberDraft>(draftKey) ?? { name: '', position: DEFAULT_POSITION, jersey: '', age: '', nationality: '', phone: '', nick_name: '', role: '', market_value: '' });
   const [error, setError] = useState(initialError ?? '');
 
   const set = (key: keyof MemberDraft, v: string) =>
@@ -334,7 +336,7 @@ export function AddMemberModal({ clubName, initialRole, draftKey, error: initial
     if (f.role.trim())        payload.role = f.role.trim();
     if (role === 'player') {
       // Every column of the players table that a person can fill in.
-      payload.position = f.position;
+      payload.position = normalisePosition(f.position) || f.position;
       if (f.jersey) payload.jersey_number = Number(f.jersey);
       if (f.age) payload.age = Number(f.age);
       if (f.nick_name.trim()) payload.nick_name = f.nick_name.trim();
@@ -362,9 +364,7 @@ export function AddMemberModal({ clubName, initialRole, draftKey, error: initial
       {role === 'player' && (
         <div className="grid grid-cols-2 gap-3">
           <Field label="Position">
-            <select className={inputCls} value={f.position} onChange={e => set('position', e.target.value)}>
-              {POSITIONS.map(p => <option key={p}>{p}</option>)}
-            </select>
+            <PositionSelect className={inputCls} value={f.position} onChange={v => set('position', v)} />
           </Field>
           <Field label="Jersey no.">
             <input className={inputCls} inputMode="numeric" maxLength={3} value={f.jersey} onChange={e => set('jersey', e.target.value.replace(/\D/g, ''))} />

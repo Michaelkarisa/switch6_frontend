@@ -587,46 +587,28 @@ function AdCharts({ data, loading }: { data: AdminAdPerformanceData | null; load
   if (loading) return <ChartSkeleton rows={4} />;
   if (!data) return <EmptyChart message="No ad performance data" />;
 
-  const funnel       = data.funnel               ?? {};
-  const byPeriod     = data.by_period             ?? [];
-  const perDay       = data.impressions_per_day   ?? [];
-  const topAds       = data.top_ads               ?? [];
-  const avgPlayTime  = data.avg_play_time_secs    ?? 0;
-  const viewerMins   = data.total_viewer_minutes  ?? 0;
+  // Ads are part of the stream, so an ad is played or it is not. Everything here comes from stream events.
+  const byPeriod   = data.by_period     ?? [];
+  const perDay     = data.plays_per_day ?? [];
+  const topAds     = data.top_ads       ?? [];
+  const platforms  = data.by_platform   ?? [];
+  const totalPlays = data.total_plays   ?? 0;
 
-  const byPlatformRaw = data.by_platform ?? [];
-  type PlatRow = { platform: string; event_type: string; count: number };
-  const platforms = [...new Set(byPlatformRaw.map((r) => r.platform))];
-  const platImpressions = platforms.map(p => ({
-    name: p,
-    value: byPlatformRaw.filter(r => r.platform === p && r.event_type === 'injected')
-                        .reduce((s, r) => s + (r.count ?? 0), 0),
-  }));
-
-  const impressions = funnel['injected'] ?? 0;
-  const plays       = funnel['played']   ?? 0;
-  const completed   = funnel['completed']?? 0;
-  const playRate    = impressions > 0 ? Math.round(plays / impressions * 100) : 0;
-  const compRate    = plays > 0       ? Math.round(completed / plays * 100)   : 0;
-
-  const funnelData = [
-    { stage: 'Impressions', value: impressions, fill: BLUE  },
-    { stage: 'Plays',       value: plays,       fill: GREEN },
-    { stage: 'Completions', value: completed,   fill: GOLD  },
-  ];
+  // Audience while ads played, per platform (never added together).
+  const platAudience = platforms.map(p => ({ name: p.platform, value: p.reach }));
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <KpiCard icon={<Eye size={18}/>}          label="Impressions"      value={fmt(impressions)}  color={BLUE}   />
-        <KpiCard icon={<Play size={18}/>}          label="Plays"            value={fmt(plays)}        color={GREEN}  />
-        <KpiCard icon={<CheckCircle2 size={18}/>}  label="Completion rate"  value={`${compRate}%`}    color={GOLD}   />
-        <KpiCard icon={<Clock size={18}/>}         label="Viewer-minutes"   value={fmt(viewerMins)}   color={PURPLE} sub={`avg ${avgPlayTime}s`} />
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+        <KpiCard icon={<Play size={18}/>} label="Times played" value={fmt(totalPlays)} color={GREEN} />
+        <KpiCard icon={<Eye size={18}/>}  label="Busiest slot" value={byPeriod[0] ? byPeriod[0].period.replace(/_/g, ' ') : '—'} color={BLUE}
+          sub={byPeriod[0] ? `${fmt(byPeriod[0].count)} plays` : undefined} />
+        <KpiCard icon={<Clock size={18}/>} label="Platforms measured" value={String(platforms.length)} color={PURPLE} />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="broadcast-card rounded-lg p-4">
-          <SectionTitle>Impressions per day</SectionTitle>
+          <SectionTitle>Plays per day</SectionTitle>
           <ResponsiveContainer width="100%" height={180}>
             <AreaChart data={perDay} margin={{ top:4, right:4, bottom:0, left:0 }}>
               <defs>
@@ -639,29 +621,21 @@ function AdCharts({ data, loading }: { data: AdminAdPerformanceData | null; load
               <XAxis dataKey="date" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} width={32} />
               <Tooltip content={<ChartTooltip />} />
-              <Area type="monotone" dataKey="count" name="Impressions" stroke={BLUE} strokeWidth={2} fill="url(#adGrad)" />
+              <Area type="monotone" dataKey="count" name="Plays" stroke={BLUE} strokeWidth={2} fill="url(#adGrad)" />
             </AreaChart>
           </ResponsiveContainer>
         </div>
 
         <div className="broadcast-card rounded-lg p-4">
-          <SectionTitle>Engagement funnel</SectionTitle>
-          <ResponsiveContainer width="100%" height={180}>
-            <BarChart layout="vertical" data={funnelData} margin={{ top:0, right:16, bottom:0, left:0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,.06)" horizontal={false} />
-              <XAxis type="number" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} tickFormatter={v => fmt(v)} />
-              <YAxis type="category" dataKey="stage" tick={{ fontSize:11, fill:MUTED }} tickLine={false} axisLine={false} width={80} />
-              <Tooltip formatter={(v: unknown) => [(v as number).toLocaleString(), '']} />
-              <Bar dataKey="value" name="Count" radius={[0,3,3,0]}>
-                {funnelData.map((d, i) => <Cell key={i} fill={d.fill} />)}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-          <div className="flex gap-4 justify-center mt-3">
-            {[['Play rate', `${playRate}%`, BLUE], ['Completion rate', `${compRate}%`, GOLD]].map(([l, v, c]) => (
-              <div key={l as string} className="text-center">
-                <div className="text-[18px] font-bold" style={{ color: c as string }}>{v}</div>
-                <div className="text-[11px] text-[color:var(--muted)]">{l}</div>
+          <SectionTitle>Audience while ads played, per platform</SectionTitle>
+          <div className="flex flex-col gap-2 mt-2">
+            {platforms.length === 0 && <div className="text-[13px] text-[color:var(--muted)]">No audience recorded yet.</div>}
+            {platforms.map(p => (
+              <div key={p.platform} className="rounded-lg bg-[color:var(--surface2)] p-3">
+                <div className="text-[12px] font-semibold text-[color:var(--text)] capitalize mb-1">{p.platform}</div>
+                <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Viewers reached</span><span className="font-semibold tabular-nums">{fmt(p.reach)}</span></div>
+                <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Average watching</span><span className="font-semibold tabular-nums">{fmt(p.avg_concurrent)}</span></div>
+                <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Largest audience</span><span className="font-semibold tabular-nums">{fmt(p.peak_concurrent)}</span></div>
               </div>
             ))}
           </div>
@@ -669,16 +643,16 @@ function AdCharts({ data, loading }: { data: AdminAdPerformanceData | null; load
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <PieCard title="Impressions by platform" data={platImpressions.filter(d => d.value > 0)} />
+        <PieCard title="Viewers reached by platform" data={platAudience.filter(d => d.value > 0)} />
         <div className="broadcast-card rounded-lg p-4">
-          <SectionTitle>Impressions by match period</SectionTitle>
+          <SectionTitle>Plays by match period</SectionTitle>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={byPeriod} margin={{ top:4, right:4, bottom:0, left:0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,.06)" />
               <XAxis dataKey="period" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} width={32} />
               <Tooltip content={<ChartTooltip />} />
-              <Bar dataKey="count" name="Impressions" radius={[3,3,0,0]}>
+              <Bar dataKey="count" name="Plays" radius={[3,3,0,0]}>
                 {byPeriod.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
               </Bar>
             </BarChart>
@@ -689,40 +663,32 @@ function AdCharts({ data, loading }: { data: AdminAdPerformanceData | null; load
       {/* Top ads table */}
       <div className="broadcast-card rounded-lg overflow-hidden">
         <div className="px-4 py-3 border-b border-[color:var(--border)] text-[13px] font-semibold text-[color:var(--text)]">
-          Top ads by completions
+          Top ads by times played
         </div>
         <div className="overflow-x-auto">
-          <table data-keep="4,7" className="w-full text-[13px]">
+          <table data-keep="4,5" className="w-full text-[13px]">
             <thead>
               <tr className="border-b border-[color:var(--border)]">
-                {['Title', 'Type', 'Status', 'Impressions', 'Plays', 'Completions', 'Comp%'].map(h => (
+                {['Title', 'Type', 'Status', 'Plays', 'Matches'].map(h => (
                   <th key={h} className="text-left px-4 py-3 text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)]">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {topAds.map(ad => {
-                const cr = ad.plays_count > 0 ? Math.round(ad.completions_count / ad.plays_count * 100) : 0;
-                return (
-                  <tr key={ad.id} className="border-b border-[color:var(--border)] last:border-0 hover:bg-[color:var(--surface2)] transition-colors">
-                    <td className="px-4 py-3 font-medium text-[color:var(--text)] max-w-[160px] truncate">{ad.title}</td>
-                    <td className="px-4 py-3 text-[color:var(--muted)] capitalize">{ad.file_type}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase
-                        ${ad.status === 'active' ? 'bg-green-500/10 text-green-400' : 'bg-gray-500/10 text-gray-400'}`}>
-                        {ad.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-[color:var(--blue)] font-semibold">{fmt(ad.impressions_count)}</td>
-                    <td className="px-4 py-3 text-[color:var(--green)] font-semibold">{fmt(ad.plays_count)}</td>
-                    <td className="px-4 py-3 text-[color:var(--gold)] font-semibold">{fmt(ad.completions_count)}</td>
-                    <td className="px-4 py-3 font-semibold"
-                      style={{ color: cr >= 70 ? GREEN : cr >= 40 ? GOLD : RED }}>
-                      {cr}%
-                    </td>
-                  </tr>
-                );
-              })}
+              {topAds.map(ad => (
+                <tr key={ad.id} className="border-b border-[color:var(--border)] last:border-0 hover:bg-[color:var(--surface2)] transition-colors">
+                  <td className="px-4 py-3 font-medium text-[color:var(--text)] max-w-[160px] truncate">{ad.title}</td>
+                  <td className="px-4 py-3 text-[color:var(--muted)] capitalize">{ad.file_type}</td>
+                  <td className="px-4 py-3">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase
+                      ${ad.status === 'active' ? 'bg-green-500/10 text-green-400' : 'bg-gray-500/10 text-gray-400'}`}>
+                      {ad.status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-[color:var(--green)] font-semibold">{fmt(ad.plays_count)}</td>
+                  <td className="px-4 py-3 text-[color:var(--blue)] font-semibold">{fmt(ad.matches_count)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

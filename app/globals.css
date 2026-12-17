@@ -182,12 +182,65 @@ html, body { overscroll-behavior: none; }
   .app-shell { display: block !important; }
   .app-shell-root { height: auto; overflow: visible; }
   header, nav, aside, .sidebar, [data-sidebar], .no-print { display: none !important; }
+  /* Anything pinned to the screen (banners, toasts, dialogs) must not print on every page. */
+  .fixed, [role="dialog"], [role="status"], [role="region"] { display: none !important; }
+  /* Screen-sized wrappers (full-height shells, padding) would add empty pages around the document. */
+  .app-shell, .app-shell-root, .app-workspace, main, body > div, #__next { min-height: 0 !important; padding: 0 !important; margin: 0 !important; }
   :root, [data-theme] { --app-bg: #fff; --surface: #fff; --surface2: #f5f5f5; --text: #111; --text2: #222; --muted: #444; --faint: #666; --border: #ccc; }
   body { background: #fff !important; }
   .broadcast-card { border: 1px solid #ccc; box-shadow: none; break-inside: avoid; }
   a { text-decoration: none; }
 }
 
+/* ─── Printed legal documents (Terms, Privacy) ───────────────────────
+   A distinct document layout, not a copy of the page. See components/legal-document.tsx. */
+.legal-doc { display: none; }
+/* One page setup for everything printed. Defining margin boxes (top and bottom) also stops the browser from
+   stamping its own date, page title and web address on every page, so the file reads like a normal document. */
+@page {
+  margin: 20mm 18mm 22mm;
+  @top-center { content: "DimbaCast Broadcast Studio"; font: 8pt Helvetica, Arial, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #888; }
+  @bottom-center { content: "DimbaCast  \00B7  Page " counter(page); font: 9pt Georgia, serif; color: #666; }
+}
+@media print {
+  .screen-only { display: none !important; }
+  .legal-doc {
+    display: block;
+    font-family: Georgia, "Times New Roman", serif; font-size: 10.5pt; line-height: 1.55; color: #111;
+  }
+  /* Plain text only: no icons, boxes, colours or card styling inside a document. */
+  .legal-doc * { background: none !important; border: 0 !important; box-shadow: none !important; color: #111 !important; border-radius: 0 !important; }
+  .legal-doc svg, .legal-doc img, .legal-doc button { display: none !important; }
+  .legal-doc a { text-decoration: none !important; }
+  .legal-doc .legal-rule { border-bottom: 2px solid #16a34a !important; }
+  .legal-doc .legal-end.legal-rule { border-bottom: 0 !important; border-top: 1px solid #999 !important; }
+
+  .legal-title { padding-bottom: 10pt; margin-bottom: 14pt; }
+  .legal-brand { font: 600 9pt Helvetica, Arial, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #555 !important; }
+  .legal-title h1 { font-size: 26pt; line-height: 1.15; font-weight: 700; margin: 6pt 0 4pt; }
+  .legal-meta { font: 10pt Helvetica, Arial, sans-serif; color: #555 !important; }
+  .legal-note { font-style: italic; color: #555 !important; margin: 0 0 14pt; }
+
+  .legal-toc { margin: 0 0 18pt; padding: 10pt 0; }
+  .legal-toc-title { font: 700 10pt Helvetica, Arial, sans-serif; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6pt; }
+  .legal-toc ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24pt; }
+  .legal-toc li { padding: 1.5pt 0; break-inside: avoid; }
+
+  .legal-section { margin: 0 0 14pt; }
+  .legal-section h2 { font-size: 13pt; font-weight: 700; margin: 0 0 5pt; break-after: avoid; }
+  .legal-body { text-align: left; }
+  .legal-body p { margin: 0 0 6pt; orphans: 3; widows: 3; }
+  .legal-body p, .legal-body li, .legal-body span, .legal-body div { font-size: 10.5pt !important; line-height: 1.55 !important; }
+  .legal-body > * { margin-top: 0 !important; }
+  .legal-body ul { list-style: disc !important; margin: 0 0 6pt; padding-left: 16pt !important; }
+  .legal-body li { display: list-item !important; margin: 0 0 3pt !important; padding: 0 !important; break-inside: avoid; }
+  .legal-body div, .legal-body li > div { padding: 0 !important; margin-left: 0 !important; }
+  .legal-body [class*="grid"], .legal-body [class*="flex"] { display: block !important; }
+  .legal-body li[class*="flex"] { display: list-item !important; }
+  .legal-body table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; }
+  .legal-body th, .legal-body td { border: 1px solid #bbb !important; padding: 3pt 5pt !important; text-align: left; }
+  .legal-end { margin-top: 18pt; padding-top: 8pt; font: 9pt Helvetica, Arial, sans-serif; color: #666 !important; }
+}
 /* ─── Reduced motion ────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -245,3 +298,11 @@ button, a, [role="button"], [role="tab"], input, select, textarea, label { touch
 /* A password field that has its own show/hide button must not also get the browser's (Edge, Safari): two eyes. */
 input.own-reveal::-ms-reveal, input.own-reveal::-ms-clear { display: none; }
 input.own-reveal::-webkit-credentials-auto-fill-button { visibility: hidden; pointer-events: none; position: absolute; right: 0; }
+
+/* Text of the Terms and Privacy Policy, served as HTML by the API. */
+.legal-html { font-size: 13px; line-height: 1.65; color: var(--muted); }
+.legal-html p, .legal-html ul, .legal-html > div { margin: 0 0 .75rem; }
+.legal-html ul { list-style: disc; padding-left: 1.25rem; }
+.legal-html strong, .legal-html h3 { color: var(--text); }
+.legal-html a, .legal-html button { color: var(--green); background: none; border: 0; padding: 0; cursor: pointer; }
+.legal-html div div { margin-top: .5rem; }

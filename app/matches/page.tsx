@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { PageShell, MatchesListSkeleton, EmptyState, StatusBadge, Icon } from '@/components/ui';
 import { UserPrefs, getBillingOptions, getMatchesByAuthorId, getReceivedSharedLineups, importSharedLineup, deleteSharedLineup, type MatchData, type ShareLineupData } from '@/lib/api';
@@ -50,10 +50,18 @@ function ScoreDisplay({ homeScore, awayScore, status }: {
   );
 }
 
+// useSearchParams needs a Suspense boundary above it.
 export default function MatchesPage() {
+  return <Suspense fallback={null}><MatchesContent /></Suspense>;
+}
+
+function MatchesContent() {
   useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
   const can    = usePermissions();
+  const highlightParam = useSearchParams().get('highlight');
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const handled = useRef<string | null>(null);
 
   // Filter / search / page are remembered, so coming back from a match restores the list as you left it.
   // An admin pilot can switch pay-per-match off for some clubs; then the match card has no Pay button.
@@ -88,6 +96,26 @@ export default function MatchesPage() {
         .some(v => v?.toLowerCase().includes(search.toLowerCase()));
     return matchesFilter && matchesSearch;
   }), [allMatches, filter, search]);
+
+  // Opened from a notification (?highlight=<id>): clear the filter and search, jump to the page that
+  // holds the match, scroll to it and flash it. Runs once per link; the param is then dropped from the URL.
+  useEffect(() => {
+    if (!highlightParam || loading || handled.current === highlightParam) return;
+    handled.current = highlightParam;
+    const idx = [...allMatches].findIndex(m => m.id === highlightParam);
+    router.replace('/matches', { scroll: false });
+    if (idx === -1) return;                       // not one of this person's matches: just show the list
+    setFilter('all'); setSearch('');
+    setPage(Math.floor(idx / PAGE_SIZE) + 1);
+    setHighlightId(highlightParam);
+  }, [highlightParam, loading, allMatches, router, setFilter, setSearch, setPage]);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const t = setTimeout(() => document.getElementById(`match-${highlightId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+    const off = setTimeout(() => setHighlightId(null), 3500);
+    return () => { clearTimeout(t); clearTimeout(off); };
+  }, [highlightId]);
 
   const totalPages  = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -191,7 +219,7 @@ export default function MatchesPage() {
           <>
             <div className="flex flex-col gap-2">
               {paginated.map(match => (
-                <div key={match.id} className="broadcast-card rounded-lg px-3 py-3 flex items-center gap-2 sm:px-4 sm:gap-4">
+                <div key={match.id} id={`match-${match.id}`} className={`broadcast-card rounded-lg px-3 py-3 flex items-center gap-2 sm:px-4 sm:gap-4 transition-shadow duration-500 ${highlightId === match.id ? 'ring-2 ring-[color:var(--green)] shadow-[0_0_0_6px_rgba(34,197,94,.12)]' : ''}`}>
                   <TeamBadge name={match.homeTeam?.name ?? match.home_club?.name ?? '—'} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">

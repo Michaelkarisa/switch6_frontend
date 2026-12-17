@@ -54,9 +54,9 @@ export default function LeagueCampaignDetail() {
         </section>
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Impressions" value={num(s.impressions)} sub="times your ad went on air" />
+          <Stat label="Times played" value={num(s.plays)} sub="ads are part of the stream" />
           <Stat label="Audience reached" value={num(s.views)} sub={`${num(s.avg_views_per_match)} per match`} />
-          <Stat label="Completion rate" value={`${s.completion_rate}%`} sub={`${num(s.completions)} of ${num(s.plays)} plays`} />
+          <Stat label="Matches reached" value={num(s.matches_reached)} sub={`of ${num(s.matches_total)} in the season`} />
           <Stat label="Cost per 1,000 views" value={fmtMoney(s.cost_per_1000_views)} sub={`${fmtMoney(s.spend)} invested`} />
         </div>
 
@@ -75,7 +75,7 @@ export default function LeagueCampaignDetail() {
                   <table className="w-full text-[13px] min-w-[560px]">
                     <thead><tr className="text-left text-[12px] text-[color:var(--muted)]">
                       <th className="py-1.5 pr-2 font-medium">Slot</th><th className="py-1.5 pr-2 font-medium">Your bid</th><th className="py-1.5 pr-2 font-medium">Place</th>
-                      <th className="py-1.5 pr-2 font-medium">Impressions</th><th className="py-1.5 pr-2 font-medium">Audience</th><th className="py-1.5 font-medium">Result</th>
+                      <th className="py-1.5 pr-2 font-medium">Plays</th><th className="py-1.5 pr-2 font-medium">Audience</th><th className="py-1.5 font-medium">Result</th>
                     </tr></thead>
                     <tbody>
                       {l.periods.map(p => (
@@ -83,7 +83,7 @@ export default function LeagueCampaignDetail() {
                           <td className="py-2 pr-2 text-[color:var(--text)]">{PERIOD_LABEL[p.period]}</td>
                           <td className="py-2 pr-2 tabular-nums">{fmtMoney(p.amount)}</td>
                           <td className="py-2 pr-2">{p.slot_rank ? `#${p.slot_rank}` : '—'}</td>
-                          <td className="py-2 pr-2 tabular-nums">{num(p.impressions)}</td>
+                          <td className="py-2 pr-2 tabular-nums">{num(p.plays)}</td>
                           <td className="py-2 pr-2 tabular-nums">{num(p.views)}</td>
                           <td className="py-2">{BID_STATUS[p.status] ?? p.status}</td>
                         </tr>
@@ -98,14 +98,14 @@ export default function LeagueCampaignDetail() {
 
         {d.timeline.length > 0 && (
           <SectionCard title="Week by week" subtitle="Impressions and audience across the season">
-            <div className="p-3 h-64" role="img" aria-label="Line chart of impressions and audience per week">
+            <div className="p-3 h-64" role="img" aria-label="Line chart of plays and audience per week">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={d.timeline} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                   <CartesianGrid stroke={chartTone.grid} strokeDasharray="3 3" />
                   <XAxis dataKey="week" tick={{ fill: chartTone.text, fontSize: 11 }} />
                   <YAxis tick={{ fill: chartTone.text, fontSize: 11 }} width={44} />
                   <Tooltip /><Legend />
-                  <Line type="monotone" dataKey="impressions" name="Impressions" stroke="var(--blue)" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="plays" name="Plays" stroke="var(--blue)" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="views" name="Audience" stroke="var(--green)" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
@@ -122,7 +122,7 @@ export default function LeagueCampaignDetail() {
                   <XAxis dataKey="name" tick={{ fill: chartTone.text, fontSize: 11 }} />
                   <YAxis tick={{ fill: chartTone.text, fontSize: 11 }} width={44} />
                   <Tooltip /><Legend />
-                  <Bar dataKey="impressions" name="Impressions" fill="var(--blue)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="plays" name="Plays" fill="var(--blue)" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="views" name="Audience" fill="var(--green)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -135,7 +135,7 @@ export default function LeagueCampaignDetail() {
             {d.by_platform.length === 0 ? <p className="p-4 m-0 text-[13px] text-[color:var(--muted)]">No plays yet.</p> : d.by_platform.map(p => (
               <div key={p.platform} className="flex justify-between px-4 py-2.5 border-b last:border-b-0 border-[color:var(--border)] text-[13px]">
                 <span className="text-[color:var(--text)] capitalize">{p.platform.replace('_', ' ')}</span>
-                <span className="text-[color:var(--muted)] tabular-nums">{num(p.impressions)} impressions · {num(p.views)} viewers</span>
+                <span className="text-[color:var(--muted)] tabular-nums">{num(p.plays)} plays · {num(p.views)} viewers</span>
               </div>
             ))}
           </SectionCard>
@@ -144,7 +144,7 @@ export default function LeagueCampaignDetail() {
             {d.matches.length === 0 ? <p className="p-4 m-0 text-[13px] text-[color:var(--muted)]">Your ad hasn’t played in a match yet.</p> : d.matches.map(m => (
               <div key={m.match_id} className="flex items-center justify-between gap-3 px-4 py-2.5 border-b last:border-b-0 border-[color:var(--border)] text-[13px]">
                 <span className="min-w-0"><span className="block text-[color:var(--text)] truncate">{m.home || '—'} vs {m.away || '—'}</span><span className="block text-[12px] text-[color:var(--muted)]">{m.date ?? ''}</span></span>
-                <span className="text-[color:var(--muted)] tabular-nums shrink-0">{num(m.impressions)} · {num(m.views)}</span>
+                <span className="text-[color:var(--muted)] tabular-nums shrink-0">{num(m.plays)} · {num(m.views)}</span>
               </div>
             ))}
           </SectionCard>

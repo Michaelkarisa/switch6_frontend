@@ -12,11 +12,13 @@ import {
 } from '@/lib/api';
 import { useQuery, invalidateQueries } from '@/lib/query';
 import { ImagePicker } from '@/components/image-picker';
+import { PositionSelect } from '@/components/position-select';
+import { normalisePosition, positionLabel } from '@/lib/positions';
 import { useRoleGuard } from '@/lib/auth';
 import { useDebounced } from '@/lib/use-debounced';
 
-type Tab = 'overview' | 'history' | 'edit' | 'transfer';
-const POSITIONS = ['Goalkeeper', 'Defender', 'Midfielder', 'Forward'];
+type Tab = 'profile' | 'overview' | 'history' | 'edit' | 'transfer';
+const DEFAULT_POSITION = 'CM';
 const inputCls = 'h-11 w-full px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[14px] text-[color:var(--text)] outline-none focus:border-green-500/50 focus-visible:ring-2 focus-visible:ring-green-500/25';
 const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
@@ -28,7 +30,7 @@ export default function PlayerPage() {
   const data: PlayerProfile | undefined = q.data;
   const [tab, setTab] = useViewState<Tab>(`player:${id}:tab`, 'overview');
 
-  const reload = () => { invalidateQueries(`player:${id}`); invalidateQueries('clubs'); q.refetch(); };
+  const reload = () => { invalidateQueries(`player:${id}`); invalidateQueries('clubs'); invalidateQueries('club-players'); q.refetch(); };
 
   if (q.isLoading) return (
     <PageShell title="Player">
@@ -46,9 +48,13 @@ export default function PlayerPage() {
 
   const { player, analytics: a, history, can_edit } = data;
   const tabs: { key: Tab; label: string; hidden?: boolean }[] = [
+    { key: 'profile', label: 'Profile', hidden: can_edit },      // view only: the details, as a profile rather than a form
     { key: 'overview', label: 'Performance' }, { key: 'history', label: 'History' },
     { key: 'edit', label: 'Edit', hidden: !can_edit }, { key: 'transfer', label: 'Transfer', hidden: !can_edit },
   ];
+
+  // A saved "edit" or "transfer" tab from when you could edit must not leave a blank page once you cannot.
+  const shownTab: Tab = tabs.some(t => t.key === tab && !t.hidden) ? tab : 'overview';
 
   return (
     <PageShell title={player.name}>
@@ -72,16 +78,23 @@ export default function PlayerPage() {
           </div>
         </header>
 
+        {!can_edit && (
+          <div role="note" className="flex items-start gap-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] px-3.5 py-3 text-[13px] text-[color:var(--muted)]">
+            <Icon name="eye" size={16} className="mt-px shrink-0" />
+            <span><strong className="font-semibold text-[color:var(--text)]">View only.</strong> Players belong to their club, and the owner of {player.club?.name ?? 'this club'} has not allowed you to edit it, so you can see this player but not edit or transfer them.</span>
+          </div>
+        )}
+
         <div role="tablist" aria-label="Player sections" className="flex gap-1 p-1 bg-[color:var(--surface2)] rounded-xl self-start max-w-full overflow-x-auto">
           {tabs.filter(t => !t.hidden).map(t => (
-            <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-              className={`whitespace-nowrap px-4 h-11 sm:h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-colors ${tab === t.key ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)] hover:text-[color:var(--text)]'}`}>
+            <button key={t.key} role="tab" aria-selected={shownTab === t.key} onClick={() => setTab(t.key)}
+              className={`whitespace-nowrap px-4 h-11 sm:h-8 rounded-lg text-[13px] font-medium cursor-pointer border-none transition-colors ${shownTab === t.key ? 'bg-[color:var(--surface)] text-[color:var(--text)] shadow-sm' : 'bg-transparent text-[color:var(--muted)] hover:text-[color:var(--text)]'}`}>
               {t.label}
             </button>
           ))}
         </div>
 
-        {tab === 'overview' && (
+        {shownTab === 'overview' && (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Stat label="Goals" value={a.summary.goals} sub={`${a.summary.goals_per_match} per match`} />
@@ -121,7 +134,7 @@ export default function PlayerPage() {
           </>
         )}
 
-        {tab === 'history' && (
+        {shownTab === 'history' && (
           <SectionCard title="Club history" subtitle="Every spell, newest first" noPad>
             {history.length === 0 ? <p className="p-4 m-0 text-[13px] text-[color:var(--muted)]">No history yet.</p> : history.map(h => (
               <div key={h.id} className="flex items-center gap-3 px-4 py-3 border-b last:border-b-0 border-[color:var(--border)]">
@@ -134,17 +147,23 @@ export default function PlayerPage() {
           </SectionCard>
         )}
 
-        {tab === 'edit' && can_edit && <EditForm player={player} onSaved={reload} />}
-        {tab === 'transfer' && can_edit && <TransferForm player={player} onDone={() => { reload(); setTab('history'); }} />}
+        {shownTab === 'profile' && !can_edit && <ProfileView player={player} history={history} />}
+        {shownTab === 'edit' && can_edit && <EditForm player={player} onSaved={reload} />}
+        {shownTab === 'transfer' && can_edit && <TransferForm player={player} onDone={() => { reload(); setTab('history'); }} />}
       </div>
     </PageShell>
   );
 }
 
+// Declared outside EditForm: a component created during render remounts its input on every keystroke.
+function Field({ t, children }: { t: string; children: React.ReactNode }) {
+  return <label className="flex flex-col gap-1"><span className="text-[12px] font-medium text-[color:var(--text2)]">{t}</span>{children}</label>;
+}
+
 // ── Edit: every column of the players table ─────────────────────────────────
 function EditForm({ player, onSaved }: { player: PlayerProfile['player']; onSaved: () => void }) {
   const [f, setF] = useState({
-    name: player.name ?? '', nick_name: player.nick_name ?? '', position: player.position ?? POSITIONS[2],
+    name: player.name ?? '', nick_name: player.nick_name ?? '', position: player.position ?? DEFAULT_POSITION,
     age: player.age != null ? String(player.age) : '', nationality: player.nationality ?? '',
     jersey_number: player.jersey_number != null ? String(player.jersey_number) : '',
     market_value: player.market_value != null && player.market_value !== '' ? String(Math.round(Number(player.market_value))) : '',
@@ -162,7 +181,7 @@ function EditForm({ player, onSaved }: { player: PlayerProfile['player']; onSave
     setSaving(true); setMsg(null);
     try {
       await updatePlayer(player.id, {
-        name: f.name.trim(), nick_name: f.nick_name.trim() || null, position: f.position,
+        name: f.name.trim(), nick_name: f.nick_name.trim() || null, position: normalisePosition(f.position) || f.position,
         age: f.age ? Number(f.age) : null, nationality: f.nationality.trim() || null,
         jersey_number: f.jersey_number ? Number(f.jersey_number) : null,
         market_value: f.market_value ? Number(f.market_value) : null,
@@ -174,18 +193,17 @@ function EditForm({ player, onSaved }: { player: PlayerProfile['player']; onSave
     finally { setSaving(false); }
   };
 
-  const L = ({ t, children }: { t: string; children: React.ReactNode }) => <label className="flex flex-col gap-1"><span className="text-[12px] font-medium text-[color:var(--text2)]">{t}</span>{children}</label>;
   return (
     <SectionCard title="Edit player">
       <form noValidate onSubmit={e => { e.preventDefault(); save(); }} className="p-4 grid gap-3 sm:grid-cols-2">
-        <L t="Full name *"><input className={inputCls} value={f.name} onChange={e => set('name', e.target.value)} /></L>
-        <L t="Nickname"><input className={inputCls} maxLength={20} value={f.nick_name} onChange={e => set('nick_name', e.target.value)} /></L>
-        <L t="Position"><select className={inputCls} value={f.position} onChange={e => set('position', e.target.value)}>{POSITIONS.map(p => <option key={p}>{p}</option>)}</select></L>
-        <L t="Jersey number"><input className={inputCls} inputMode="numeric" maxLength={2} value={f.jersey_number} onChange={e => set('jersey_number', e.target.value.replace(/\D/g, ''))} /></L>
-        <L t="Age"><input className={inputCls} inputMode="numeric" maxLength={2} value={f.age} onChange={e => set('age', e.target.value.replace(/\D/g, ''))} /></L>
-        <L t="Nationality"><input className={inputCls} value={f.nationality} onChange={e => set('nationality', e.target.value)} /></L>
-        <L t="Market value (KES)"><input className={inputCls} inputMode="numeric" value={f.market_value} onChange={e => set('market_value', e.target.value.replace(/\D/g, ''))} /></L>
-        <L t="Squad role (e.g. captain)"><input className={inputCls} value={f.role} onChange={e => set('role', e.target.value)} /></L>
+        <Field t="Full name *"><input className={inputCls} value={f.name} onChange={e => set('name', e.target.value)} /></Field>
+        <Field t="Nickname"><input className={inputCls} maxLength={20} value={f.nick_name} onChange={e => set('nick_name', e.target.value)} /></Field>
+        <Field t="Position"><PositionSelect className={inputCls} value={f.position} onChange={v => set('position', v)} /></Field>
+        <Field t="Jersey number"><input className={inputCls} inputMode="numeric" maxLength={2} value={f.jersey_number} onChange={e => set('jersey_number', e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field t="Age"><input className={inputCls} inputMode="numeric" maxLength={2} value={f.age} onChange={e => set('age', e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field t="Nationality"><input className={inputCls} value={f.nationality} onChange={e => set('nationality', e.target.value)} /></Field>
+        <Field t="Market value (KES)"><input className={inputCls} inputMode="numeric" value={f.market_value} onChange={e => set('market_value', e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field t="Squad role (e.g. captain)"><input className={inputCls} value={f.role} onChange={e => set('role', e.target.value)} /></Field>
         <div className="sm:col-span-2">
           <ImagePicker label="Photo" shape="round" current={player.profile_url} file={photo} removed={removePhoto}
             onPick={p => { setPhoto(p); setRemovePhoto(false); }} onRemove={() => setRemovePhoto(true)} />
@@ -195,6 +213,52 @@ function EditForm({ player, onSaved }: { player: PlayerProfile['player']; onSave
           {msg && <span role="status" className={`text-[13px] ${msg.ok ? 'text-[color:var(--green)]' : 'text-[color:var(--red)]'}`}>{msg.text}</span>}
         </div>
       </form>
+    </SectionCard>
+  );
+}
+
+// ── Profile: the same details as the Edit tab, read-only ────────────────────
+function ProfileView({ player, history }: { player: PlayerProfile['player']; history: PlayerProfile['history'] }) {
+  const since = history.find(h => h.club_id === player.club_id && !h.left_at)?.joined_at ?? null;
+  const dash = '—';
+  const facts: { label: string; value: React.ReactNode }[] = [
+    { label: 'Position', value: player.position ? `${positionLabel(normalisePosition(player.position))} (${normalisePosition(player.position) || player.position})` : dash },
+    { label: 'Jersey number', value: player.jersey_number != null ? `#${player.jersey_number}` : dash },
+    { label: 'Age', value: player.age != null ? `${player.age} years` : dash },
+    { label: 'Nationality', value: player.nationality || dash },
+    { label: 'Squad role', value: player.role || dash },
+    { label: 'Market value', value: player.market_value != null && player.market_value !== '' ? fmtMoney(player.market_value) : dash },
+    { label: 'Club', value: player.club
+        ? <Link href={`/clubs/${player.club.id}`} className="text-[color:var(--green)] no-underline hover:underline">{player.club.display_name || player.club.name}</Link>
+        : 'No club' },
+    { label: 'At this club since', value: fmtDate(since) },
+  ];
+
+  return (
+    <SectionCard title="Player profile">
+      <div className="p-4 flex flex-col gap-5 sm:flex-row sm:items-start">
+        <div className="shrink-0 flex flex-col items-center gap-2 sm:w-40">
+          <div className="w-28 h-28 rounded-full overflow-hidden bg-[color:var(--surface2)] border border-[color:var(--border)] grid place-items-center text-[36px] font-semibold text-[color:var(--muted)]">
+            {player.profile_url
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={player.profile_url} alt={`Photo of ${player.name}`} className="w-full h-full object-cover" />
+              : player.name.slice(0, 1)}
+          </div>
+          <div className="text-center">
+            <div className="text-[16px] font-semibold text-[color:var(--text)] break-words">{player.name}</div>
+            {player.nick_name && <div className="text-[13px] text-[color:var(--muted)]">“{player.nick_name}”</div>}
+          </div>
+        </div>
+
+        <dl className="m-0 flex-1 min-w-0 grid gap-x-6 gap-y-4 grid-cols-1 sm:grid-cols-2">
+          {facts.map(f => (
+            <div key={f.label} className="min-w-0 border-b border-[color:var(--border)] pb-3">
+              <dt className="text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)]">{f.label}</dt>
+              <dd className="m-0 mt-1 text-[15px] text-[color:var(--text)] break-words">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </SectionCard>
   );
 }

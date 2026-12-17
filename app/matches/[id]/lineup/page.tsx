@@ -7,58 +7,28 @@ import { UserPrefs, getMatchById, getPlayersByClub, MatchData, ROLES, shareLineu
 import { ensureQuery, invalidateQueries, qk } from '@/lib/query';
 import { searchBroadcastersCached } from '@/lib/queries';
 import { JerseyIcon, getKitColors } from '@/components/jersey-icon';
+import { normalisePosition, positionGroup } from '@/lib/positions';
+
+/** Most players a team may name on the bench for one match. */
+const MAX_SUBS = 8;
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const ALL_POSITIONS = [
-  { code: 'GK',  label: 'Goalkeeper',           group: 'GK'  },
-  { code: 'SW',  label: 'Sweeper',              group: 'DEF' },
-  { code: 'LCB', label: 'Left Centre Back',     group: 'DEF' },
-  { code: 'CB',  label: 'Centre Back',          group: 'DEF' },
-  { code: 'RCB', label: 'Right Centre Back',    group: 'DEF' },
-  { code: 'LB',  label: 'Left Back',            group: 'DEF' },
-  { code: 'RB',  label: 'Right Back',           group: 'DEF' },
-  { code: 'LWB', label: 'Left Wing-Back',       group: 'DEF' },
-  { code: 'RWB', label: 'Right Wing-Back',      group: 'DEF' },
-  { code: 'CDM', label: 'Central Def Mid',      group: 'MID' },
-  { code: 'LCM', label: 'Left Central Mid',     group: 'MID' },
-  { code: 'CM',  label: 'Central Mid',          group: 'MID' },
-  { code: 'RCM', label: 'Right Central Mid',    group: 'MID' },
-  { code: 'CAM', label: 'Central Att Mid',      group: 'MID' },
-  { code: 'LM',  label: 'Left Mid',             group: 'MID' },
-  { code: 'RM',  label: 'Right Mid',            group: 'MID' },
-  { code: 'LW',  label: 'Left Winger',          group: 'ATT' },
-  { code: 'RW',  label: 'Right Winger',         group: 'ATT' },
-  { code: 'SS',  label: 'Second Striker',       group: 'ATT' },
-  { code: 'CF',  label: 'Centre Forward',       group: 'ATT' },
-  { code: 'ST',  label: 'Striker',              group: 'ATT' },
-];
-
-const POS_GROUPS = ['GK', 'DEF', 'MID', 'ATT'] as const;
-const POS_GROUP_LABELS: Record<string, string> = { GK: 'Goalkeeper', DEF: 'Defence', MID: 'Midfield', ATT: 'Attack'};
-const POS_GROUP_COLORS: Record<string, string> = { GK: 'var(--gold)', DEF: 'var(--blue)', MID: 'var(--green)', ATT: 'var(--red)'};
-
-const POS_ALIAS: Record<string, string> = {
-  FWD: 'ST', FW: 'ST', ATT: 'ST',
-  DEF: 'CB', DF: 'CB',
-  MID: 'CM', MD: 'CM', MF: 'CM',
-  DM: 'CDM', AM: 'CAM', FLD: 'CM',
-};
-
-function normalisePos(raw: string | undefined): string {
-  if (!raw) return 'CM';
-  const up = raw.toUpperCase().trim();
-  if (ALL_POSITIONS.some(p => p.code === up)) return up;
-  return POS_ALIAS[up] ?? up;
-}
+// Positions (codes, groups, aliases) live in lib/positions.ts and are shared with the club page.
+//
+// Two different positions exist for every player here and they are never mixed up:
+//   • clubPosition   – what the club lists him as (players table)         → Player.clubPosition
+//   • lineupPosition – where he is fielded in THIS match (lineups table)   → the slot he stands in
+// The slot he stands in is the truth for a starter. A club SS can be fielded at LB.
 
 // Position compatibility for slot fallbacks
 const SLOT_FALLBACK: Record<string, string[]> = {
-  CB: ['LCB', 'RCB'], LCB: ['CB', 'RCB'], RCB: ['CB', 'LCB'],
+  CB: ['LCB', 'RCB', 'SW'], LCB: ['CB', 'RCB'], RCB: ['CB', 'LCB'], SW: ['CB', 'LCB', 'RCB'],
+  LB: ['LWB', 'LM'], RB: ['RWB', 'RM'], LWB: ['LB', 'LM'], RWB: ['RB', 'RM'],
   CDM: ['CM', 'LCM', 'RCM'], CAM: ['CM', 'LCM', 'RCM'],
   CM: ['LCM', 'RCM', 'CDM', 'CAM'], LCM: ['CM', 'CDM', 'CAM'], RCM: ['CM', 'CDM', 'CAM'],
   CF: ['ST', 'SS'], SS: ['CF', 'ST'], ST: ['CF', 'SS'],
-  RW: ['RM'], LW: ['LM'], RM: ['RW'], LM: ['LW'],
+  RW: ['RM'], LW: ['LM'], RM: ['RW', 'RWB'], LM: ['LW', 'LWB'],
 };
 
 // Whether two positions are compatible (no mismatch warning needed)
@@ -146,8 +116,10 @@ type Player = {
   id: string;
   name: string;
   number: number;
-  /** Player's NATURAL position — metadata only, never persisted as lineup position */
-  naturalPosition: string;
+  /** The position the CLUB lists him at (players table). Never saved as his lineup position. */
+  clubPosition: string;
+  /** Where he was fielded the last time this match's lineup was saved (starters only). The slot he is in right now wins. */
+  lineupPosition: string | null;
   teamId: string;
   fromApi?: boolean;
   squadGroup: SquadGroup;
@@ -172,12 +144,19 @@ type ConflictDialog = {
 
 // ─── Normalisers ──────────────────────────────────────────────────────────────
 
-function normalisePlayer(p: any, teamId: string, squadGroup: SquadGroup): Player {
+/**
+ * A player as the MATCH payload describes him. `p.position` there is the LINEUP position (what this match's
+ * lineup saved), not the club position; the club position is filled in from the club's own player list.
+ * A club player that is not in the match yet has only a club position.
+ */
+function normalisePlayer(p: any, teamId: string, squadGroup: SquadGroup, source: 'lineup' | 'club'): Player {
+  const pos = normalisePosition(p.position);
   return {
     id: p.id,
     name: p.name ?? p.player_name ?? 'Unknown',
     number: p.number ?? p.jersey_number ?? 0,
-    naturalPosition: normalisePos(p.position),
+    clubPosition: source === 'club' ? pos : '',
+    lineupPosition: source === 'lineup' && squadGroup === 'starter' ? (pos || null) : null,
     teamId,
     fromApi: true,
     role: normaliseRole(p.role ?? p.isCaptain ?? "player"),
@@ -202,37 +181,63 @@ function normaliseRole(role:any):string{
 
 function buildPlayersFromTeam(team: any): Player[] {
   if (!team) return [];
-  const starters = (team.startingPlayers ?? []).map((p: any) => normalisePlayer(p, team.id ?? '', 'starter'));
-  const subs = (team.substitutes ?? []).map((p: any) => normalisePlayer(p, team.id ?? '', 'sub'));
+  const starters = (team.startingPlayers ?? []).map((p: any) => normalisePlayer(p, team.id ?? '', 'starter', 'lineup'));
+  const subs = (team.substitutes ?? []).map((p: any) => normalisePlayer(p, team.id ?? '', 'sub', 'lineup'));
   return [...starters, ...subs];
 }
 
-// ─── Auto-hydration ───────────────────────────────────────────────────────────
+// ─── Placing players on a formation ───────────────────────────────────────────
 
+/** Someone to put on the pitch, and the LINEUP position he should hold (never his club position unless nothing else is known). */
+type Wanted = { playerId: string; pos: string; y?: number };
+
+/**
+ * Fit people into a formation's slots by the position they are fielded at.
+ * Exact matches are settled first for everybody, so a player who fits a slot never loses it to someone
+ * who is only a fallback for it. Then close alternatives (LB → LWB), then the same line nearest the same
+ * side of the pitch, and only then any free slot.
+ */
+function placeByPositions(wanted: Wanted[], fmtSlots: { pos: string; y: number }[]): SlotAssignment[] {
+  const out: SlotAssignment[] = [];
+  const taken = new Set<number>();
+  const placed = new Set<string>();
+  const put = (w: Wanted, idx: number) => { out.push({ playerId: w.playerId, slotIndex: idx }); taken.add(idx); placed.add(w.playerId); };
+  const free = (i: number) => !taken.has(i);
+
+  // 1. exact
+  wanted.forEach(w => { const i = fmtSlots.findIndex((s, k) => free(k) && s.pos === w.pos); if (i >= 0) put(w, i); });
+  // 2. close alternatives
+  wanted.filter(w => !placed.has(w.playerId)).forEach(w => {
+    for (const alt of SLOT_FALLBACK[w.pos] ?? []) {
+      const i = fmtSlots.findIndex((s, k) => free(k) && s.pos === alt);
+      if (i >= 0) { put(w, i); return; }
+    }
+  });
+  // 3. same line, nearest the side he was on
+  wanted.filter(w => !placed.has(w.playerId)).forEach(w => {
+    const g = positionGroup(w.pos);
+    const cands = fmtSlots.map((s, k) => ({ s, k })).filter(({ s, k }) => free(k) && g && positionGroup(s.pos) === g);
+    if (cands.length === 0) return;
+    cands.sort((a, b) => Math.abs(a.s.y - (w.y ?? a.s.y)) - Math.abs(b.s.y - (w.y ?? b.s.y)));
+    put(w, cands[0].k);
+  });
+  // 4. anything free
+  wanted.filter(w => !placed.has(w.playerId)).forEach(w => {
+    const i = fmtSlots.findIndex((_, k) => free(k));
+    if (i >= 0) put(w, i);
+  });
+  return out;
+}
+
+/** First load: starters go where the saved lineup put them; with no saved lineup position, where their club position fits. */
 function buildInitialAssignments(
   playerList: Player[],
-  fmtSlots: { pos: string }[]
+  fmtSlots: { pos: string; y: number }[]
 ): SlotAssignment[] {
-  const assigned: SlotAssignment[] = [];
-  // Only auto-place starters
-  playerList
-    .filter(p => p.squadGroup === 'starter')
-    .forEach(p => {
-      const tryPositions = [p.naturalPosition, ...(SLOT_FALLBACK[p.naturalPosition] ?? [])];
-      let idx = -1;
-      for (const tryPos of tryPositions) {
-        idx = fmtSlots.findIndex((s, i) =>
-          s.pos === tryPos && !assigned.some(a => a.slotIndex === i)
-        );
-        if (idx >= 0) break;
-      }
-      // Fallback: any open slot
-      if (idx < 0) {
-        idx = fmtSlots.findIndex((_, i) => !assigned.some(a => a.slotIndex === i));
-      }
-      if (idx >= 0) assigned.push({ playerId: p.id, slotIndex: idx });
-    });
-  return assigned;
+  return placeByPositions(
+    playerList.filter(p => p.squadGroup === 'starter').map(p => ({ playerId: p.id, pos: p.lineupPosition || p.clubPosition })),
+    fmtSlots,
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -245,7 +250,8 @@ export default function LineupPage() {
   const [match,        setMatch]        = useState<MatchData | null>(null);
   const [homePlayers,  setHomePlayers]  = useState<Player[]>([]);
   const [awayPlayers,  setAwayPlayers]  = useState<Player[]>([]);
-  const [assignments,  setAssignments]  = useState<SlotAssignment[]>([]);
+  // Who stands where, kept per team so flipping between home and away never loses unsaved placements.
+  const [assignMap,    setAssignMap]    = useState<{ home: SlotAssignment[]; away: SlotAssignment[] }>({ home: [], away: [] });
   const [formation,    setFormation]    = useState('4-3-3');
   const [isHome,       setIsHome]       = useState(true);
   const [loading,      setLoading]      = useState(true);
@@ -261,13 +267,7 @@ export default function LineupPage() {
   const [mismatchDialog, setMismatchDialog] = useState<MismatchWarning | null>(null);
   const [conflictDialog, setConflictDialog] = useState<ConflictDialog | null>(null);
 
-  // Add player form
-  const [showAdd, setShowAdd] = useState(false);
   const [showAlert, setAlert] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newNum,  setNewNum]  = useState('');
-  const [newPos,  setNewPos]  = useState('');
-  const [addErr,  setAddErr]  = useState('');
 
   // ── Share lineup ──
   const [savedTeamIds, setSavedTeamIds] = useState<Set<string>>(new Set());
@@ -279,6 +279,14 @@ export default function LineupPage() {
   const team     = isHome ? match?.homeTeam : match?.awayTeam;
   const teamId   = team?.id ?? '';
   const slots    = FORMATIONS[formation] ?? FORMATIONS['4-3-3'];
+
+  const side = isHome ? 'home' : 'away';
+  const assignments = assignMap[side];
+  const setAssignments = useCallback(
+    (next: SlotAssignment[] | ((prev: SlotAssignment[]) => SlotAssignment[])) =>
+      setAssignMap(prev => ({ ...prev, [side]: typeof next === 'function' ? next(prev[side]) : next })),
+    [side],
+  );
 
   // Squad groups
   const starters    = players.filter(p => p.squadGroup === 'starter');
@@ -292,6 +300,19 @@ export default function LineupPage() {
   };
   const getSlotForPlayer = (pid: string) => assignments.find(a => a.playerId === pid)?.slotIndex ?? null;
   const isOnPitch        = (pid: string) => assignments.some(a => a.playerId === pid);
+
+  /**
+   * The position a player holds in THIS lineup: the slot he stands in, else (for a starter not placed yet) the
+   * position the saved lineup gave him. Subs and club-only players have none. Never the club position.
+   */
+  const lineupPosOf = (p: Player): string | null => {
+    const i = getSlotForPlayer(p.id);
+    if (i != null) return slots[i]?.pos ?? null;
+    return p.squadGroup === 'starter' ? p.lineupPosition : null;
+  };
+  /** Keeper shirt for whoever is in goal here; off the pitch, for whoever the club lists as a keeper. */
+  const kitFor = (p: Player) =>
+    getKitColors(team?.color, (lineupPosOf(p) ?? p.clubPosition) === 'GK', isHome ? 'Home' : 'Away', team?.gk_color);
 
   // ── Notice auto-dismiss ──
   useEffect(() => {
@@ -310,19 +331,37 @@ export default function LineupPage() {
   },[showAlert]);
 
   // ── Data loading ──
-  async function fetchSquad(teamData: any): Promise<Player[]> {
-    if (!teamData) return [];
-    let base: Player[] = buildPlayersFromTeam(teamData);
+  /**
+   * The squad is the club's own players, nobody else: players the club does not list can't be fielded.
+   * Lineup rows get their CLUB position from the club's list (the match payload only knows the lineup position).
+   * Anyone saved in the lineup who has since left the club is dropped from this view and counted.
+   */
+  async function fetchSquad(teamData: any): Promise<{ players: Player[]; dropped: number }> {
+    if (!teamData) return { players: [], dropped: 0 };
+    const inLineup: Player[] = buildPlayersFromTeam(teamData);
     try {
       const clubPlayers = await ensureQuery(qk.clubPlayers(teamData.id), () => getPlayersByClub(teamData.id), 60_000);
-      
+      const byId = new Map<string, any>((clubPlayers ?? []).map((c: any) => [c.id, c]));
+
+      const recognised = inLineup
+        .filter(p => byId.has(p.id))
+        .map(p => {
+          const c = byId.get(p.id);
+          return {
+            ...p,
+            clubPosition: normalisePosition(c.position) || p.lineupPosition || '',
+            number: c.jersey_number ?? p.number,
+            role: c.role !== undefined ? normaliseRole(c.role) : p.role,
+          };
+        });
       const extras: Player[] = (clubPlayers ?? [])
-        .map((p: any) => normalisePlayer(p, teamData.id, 'unassigned'))
-        .filter((cp: Player) => !base.some(b => b.id === cp.id));
-      base = [...base, ...extras];
-     // console.log("teamPlayers: ",base);
-    } catch { /* use embedded data */ }
-    return base;
+        .filter((c: any) => !recognised.some(r => r.id === c.id))
+        .map((c: any) => normalisePlayer(c, teamData.id, 'unassigned', 'club'));
+      return { players: [...recognised, ...extras], dropped: inLineup.length - recognised.length };
+    } catch {
+      // Club list unavailable: fall back to what the match carries, using the lineup position as the best guess.
+      return { players: inLineup.map(p => ({ ...p, clubPosition: p.lineupPosition ?? '' })), dropped: 0 };
+    }
   }
 
   useEffect(() => {
@@ -332,21 +371,28 @@ export default function LineupPage() {
       if (!user) { router.replace('/login'); return; }
       try {
         const m = await ensureQuery(qk.match(id), () => getMatchById(id), 30_000);
-       // setId(m.id);
         setMatch(m);
         const [home, away] = await Promise.all([
           fetchSquad(m.homeTeam),
           fetchSquad(m.awayTeam),
         ]);
-        setHomePlayers(home);
-        setAwayPlayers(away);
+        setHomePlayers(home.players);
+        setAwayPlayers(away.players);
         setSavedTeamIds(new Set([
-          ...(home.some(p => p.squadGroup === 'starter') && m.homeTeam?.id ? [m.homeTeam.id] : []),
-          ...(away.some(p => p.squadGroup === 'starter') && m.awayTeam?.id ? [m.awayTeam.id] : []),
+          ...(home.players.some(p => p.squadGroup === 'starter') && m.homeTeam?.id ? [m.homeTeam.id] : []),
+          ...(away.players.some(p => p.squadGroup === 'starter') && m.awayTeam?.id ? [m.awayTeam.id] : []),
         ]));
-        const fmt = m.homeTeam?.formation ?? '4-3-3';
-        setFormation(fmt);
-        setAssignments(buildInitialAssignments(home, FORMATIONS[fmt] ?? FORMATIONS['4-3-3']));
+        const homeFmt = m.homeTeam?.formation ?? '4-3-3';
+        const awayFmt = m.awayTeam?.formation ?? '4-3-3';
+        setFormation(homeFmt);
+        setAssignMap({
+          home: buildInitialAssignments(home.players, FORMATIONS[homeFmt] ?? FORMATIONS['4-3-3']),
+          away: buildInitialAssignments(away.players, FORMATIONS[awayFmt] ?? FORMATIONS['4-3-3']),
+        });
+        const dropped = home.dropped + away.dropped;
+        if (dropped > 0) {
+          setNotice({ type: 'error', msg: `${dropped} player${dropped === 1 ? ' is' : 's are'} no longer in the club and ${dropped === 1 ? 'was' : 'were'} left out of the lineup.` });
+        }
       } catch {
         setNotice({ type: 'error', msg: 'Failed to load match.' });
       } finally {
@@ -357,45 +403,49 @@ export default function LineupPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // ── Team switch ──
-// ── Team switch ──
-const handleTeamSwitch = useCallback((home: boolean) => {
-  if (!match) return;
-  setIsHome(home);
-  const teamData = home ? match.homeTeam : match.awayTeam;
-  const pList    = home ? homePlayers : awayPlayers;
-  const fmt      = teamData?.formation ?? '4-3-3';
-  setFormation(fmt);
-  setAssignments(buildInitialAssignments(pList, FORMATIONS[fmt] ?? FORMATIONS['4-3-3']));
-// eslint-disable-next-line react-hooks/exhaustive-deps
-}, [match, homePlayers, awayPlayers]);
+    // ── Team switch — each team keeps its own formation and placements ──
+  const handleTeamSwitch = useCallback((home: boolean) => {
+    if (!match) return;
+    setIsHome(home);
+    const teamData = home ? match.homeTeam : match.awayTeam;
+    setFormation(teamData?.formation ?? '4-3-3');
+  }, [match]);
 
-  // ── Formation change — clears assignments, re-hydrates from starters ──
-// ── Formation change — clears assignments, re-hydrates from starters ──
-// ── Formation change — clears assignments, re-hydrates from starters ──
-const handleFormationChange = useCallback((fmt: string) => {
-  setFormation(fmt);
-  setAssignments(buildInitialAssignments(players, FORMATIONS[fmt] ?? FORMATIONS['4-3-3']));
-  
-  // Update the match object's formation for the active team (home/away)
-  // This ensures handleSave() persists the correct formation
-  if (match) {
+  // ── Formation change ──
+  // Re-fits everyone by the position he holds in the lineup RIGHT NOW (the slot he is standing in), not by the
+  // position the club lists him at. A club SS fielded at LB is still an LB in the new shape.
+  const handleFormationChange = useCallback((fmt: string) => {
+    if (fmt === formation) return;
+    const nextSlots = FORMATIONS[fmt] ?? FORMATIONS['4-3-3'];
+
+    const wanted: Wanted[] = players
+      .filter(p => p.squadGroup === 'starter')
+      .map(p => {
+        const i = assignments.find(a => a.playerId === p.id)?.slotIndex ?? null;
+        return {
+          playerId: p.id,
+          pos: (i != null ? slots[i]?.pos : null) ?? p.lineupPosition ?? p.clubPosition,
+          y: i != null ? slots[i]?.y : undefined,
+        };
+      });
+
+    const placed = placeByPositions(wanted, nextSlots);
+    const leftOut = new Set(wanted.filter(w => !placed.some(a => a.playerId === w.playerId)).map(w => w.playerId));
+
+    setFormation(fmt);
+    setAssignments(placed);
+    if (leftOut.size > 0) {
+      (isHome ? setHomePlayers : setAwayPlayers)(prev => prev.map(p => leftOut.has(p.id) ? { ...p, squadGroup: 'sub' } : p));
+    }
+
+    // Keep the match's formation for the active team in step, so handleSave() persists it.
     setMatch(prev => {
       if (!prev) return prev;
-      if (isHome) {
-        return {
-          ...prev,
-          homeTeam: prev.homeTeam ? { ...prev.homeTeam, formation: fmt } : prev.homeTeam
-        };
-      } else {
-        return {
-          ...prev,
-          awayTeam: prev.awayTeam ? { ...prev.awayTeam, formation: fmt } : prev.awayTeam
-        };
-      }
+      return isHome
+        ? { ...prev, homeTeam: prev.homeTeam ? { ...prev.homeTeam, formation: fmt } : prev.homeTeam }
+        : { ...prev, awayTeam: prev.awayTeam ? { ...prev.awayTeam, formation: fmt } : prev.awayTeam };
     });
-  }
-}, [players, isHome, match]);
+  }, [formation, players, assignments, slots, isHome, setAssignments]);
 
   // ─── Core assignment logic ────────────────────────────────────────────────
 
@@ -418,7 +468,7 @@ const handleFormationChange = useCallback((fmt: string) => {
     if (!slotPos) return 'placed';
 
     // 1. Mismatch check
-    if (!opts.bypassMismatch && !isPositionCompatible(player.naturalPosition, slotPos)) {
+    if (!opts.bypassMismatch && !isPositionCompatible(player.clubPosition, slotPos)) {
       setMismatchDialog({ player, targetSlotIdx: slotIdx, slotPos });
       return 'mismatch';
     }
@@ -450,7 +500,7 @@ const handleFormationChange = useCallback((fmt: string) => {
     }
 
     return 'placed';
-  }, [players, slots, assignments, isHome]);
+  }, [players, slots, assignments, isHome, setAssignments]);
 
   /**
    * Remove a player from the pitch without demoting them entirely —
@@ -464,7 +514,7 @@ const handleFormationChange = useCallback((fmt: string) => {
         prev.map(p => p.id === playerId ? { ...p, squadGroup: 'sub' } : p)
       );
     }
-  }, [players, isHome]);
+  }, [players, isHome, setAssignments]);
 
   /**
    * Set a player's squad group directly (for the assign dialog bench option)
@@ -472,9 +522,9 @@ const handleFormationChange = useCallback((fmt: string) => {
   const setSquadGroup = useCallback((playerId: string, group: SquadGroup) => {
     setAssignments(prev => prev.filter(a => a.playerId !== playerId));
     (isHome ? setHomePlayers : setAwayPlayers)(prev =>
-      prev.map(p => p.id === playerId ? { ...p, squadGroup: group } : p)
+      prev.map(p => p.id === playerId ? { ...p, squadGroup: group, lineupPosition: group === 'starter' ? p.lineupPosition : null } : p)
     );
-  }, [isHome]);
+  }, [isHome, setAssignments]);
 
   // ─── Drag and Drop ────────────────────────────────────────────────────────
 
@@ -507,7 +557,9 @@ const handleFormationChange = useCallback((fmt: string) => {
   const handleAssignAsStarter = (player: Player) => {
     setAssignDialog(null);
     // Find best slot: matching position, empty first
-    const tryPositions = [player.naturalPosition, ...(SLOT_FALLBACK[player.naturalPosition] ?? [])];
+    // Best slot for him: where he was last fielded, else where the club plays him.
+    const preferred = player.lineupPosition || player.clubPosition;
+    const tryPositions = [preferred, ...(SLOT_FALLBACK[preferred] ?? [])];
     let targetSlot = -1;
     // Prefer empty matching slot
     for (const pos of tryPositions) {
@@ -540,11 +592,11 @@ const handleFormationChange = useCallback((fmt: string) => {
   const handleAssignAsSub = (player: Player) => {
     setAssignDialog(null);
     const totalSubs = (players ?? []).filter(p => p.squadGroup === "sub").length;
-    if(totalSubs < 5){
+    if(totalSubs < MAX_SUBS){
     setSquadGroup(player.id, 'sub');
     setNotice({ type: 'success', msg: `${player.name} moved to bench.` });
     } else {
-      setNotice({ type: 'error', msg: 'Maximum 5 substitutes allowed.' });
+      setNotice({ type: 'error', msg: `Maximum ${MAX_SUBS} substitutes allowed.` });
     }
   };
 
@@ -589,7 +641,7 @@ const handleFormationChange = useCallback((fmt: string) => {
         match_id: match.id,
         player_id: a.playerId,
         club_id: teamId,
-        position: slots[a.slotIndex]?.pos ?? '',  // ← slot pos, not player.naturalPosition
+        position: slots[a.slotIndex]?.pos ?? '',  // ← the lineup position (the slot), never the club position
         is_starter: true,
       }));
       // Subs: natural position is fine since they're not in a specific tactical slot
@@ -597,7 +649,7 @@ const handleFormationChange = useCallback((fmt: string) => {
         match_id: match.id,
         player_id: p.id,
         club_id: teamId,
-        position: p.naturalPosition,
+        position: p.clubPosition || p.lineupPosition || 'CM',
         is_starter: false,
       }));
       const { addLineups,updateMatch } = await import('@/lib/api');
@@ -614,28 +666,6 @@ const handleFormationChange = useCallback((fmt: string) => {
     } finally {
       setSaving(false);
     }
-  };
-
-  // ─── Add local player ─────────────────────────────────────────────────────
-
-  const handleAddPlayer = () => {
-    setAddErr('');
-    if (!newName.trim()) { setAddErr('Name is required'); return; }
-    if (!newPos) { setAddErr('Select a position'); return; }
-    const p: Player = {
-      id: `local-${Date.now()}`,
-      name: newName.trim(),
-      number: parseInt(newNum) || 0,
-      naturalPosition: newPos,
-      teamId,
-      fromApi: false,
-      squadGroup: 'unassigned',
-      role:"",
-    };
-    (isHome ? setHomePlayers : setAwayPlayers)(prev => [...prev, p]);
-    setNewName(''); setNewNum(''); setNewPos('');
-    setShowAdd(false);
-    setNotice({ type: 'success', msg: `${p.name} added to squad.` });
   };
 
   if (loading) return <PageShell title="Lineup"><LineupSkeleton /></PageShell>;
@@ -687,7 +717,7 @@ const handleFormationChange = useCallback((fmt: string) => {
               <div>
                 <div className="text-[14px] font-semibold text-[color:var(--text)]">Position mismatch</div>
                 <div className="text-[12px] text-[color:var(--muted)] mt-px">
-                  <span className="font-mono font-bold text-amber-400">{mismatchDialog.player.naturalPosition}</span>
+                  <span className="font-mono font-bold text-amber-400">{mismatchDialog.player.clubPosition || '—'}</span>
                   {' → '}
                   <span className="font-mono font-bold text-[color:var(--text)]">{mismatchDialog.slotPos}</span>
                 </div>
@@ -695,8 +725,8 @@ const handleFormationChange = useCallback((fmt: string) => {
             </div>
             <div className="p-5 flex flex-col gap-3">
               <p className="text-[13px] text-[color:var(--muted)] leading-relaxed">
-                <span className="font-semibold text-[color:var(--text)]">{mismatchDialog.player.name}</span> plays{' '}
-                <span className="font-mono font-bold text-[color:var(--text)]">{mismatchDialog.player.naturalPosition}</span> but you're placing them at{' '}
+                <span className="font-semibold text-[color:var(--text)]">{mismatchDialog.player.name}</span> is listed at the club as{' '}
+                <span className="font-mono font-bold text-[color:var(--text)]">{mismatchDialog.player.clubPosition || '—'}</span> but you're fielding them at{' '}
                 <span className="font-mono font-bold text-[color:var(--text)]">{mismatchDialog.slotPos}</span>. Confirm this tactical decision?
               </p>
               <button
@@ -796,12 +826,17 @@ const handleFormationChange = useCallback((fmt: string) => {
           >
             <div className="px-5 py-4 border-b border-[color:var(--border)] flex items-center gap-3">
               <JerseyIcon size={44} number={assignDialog.player.number || undefined}
-                kit={getKitColors(team?.color, assignDialog.player.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
+                kit={kitFor(assignDialog.player)} />
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] font-semibold text-[color:var(--text)] truncate">{assignDialog.player.name}</div>
                 <div className="text-[12px] text-[color:var(--muted)] flex items-center gap-1.5 mt-px flex-wrap">
-                  <span className="px-1.5 py-px rounded text-[11px] font-bold font-mono border border-[color:var(--border)] bg-[color:var(--surface2)]">
-                    {assignDialog.player.naturalPosition}
+                  {lineupPosOf(assignDialog.player) && (
+                    <span title="Position on the pitch in this match" className="px-1.5 py-px rounded text-[11px] font-bold font-mono border border-green-500/35 bg-green-500/10 text-[color:var(--green)]">
+                      <span className="font-sans font-semibold text-[9px] uppercase tracking-wide opacity-70 mr-1">Pitch</span>{lineupPosOf(assignDialog.player)}
+                    </span>
+                  )}
+                  <span title="Position the club lists him at" className="px-1.5 py-px rounded text-[11px] font-bold font-mono border border-[color:var(--border)] bg-[color:var(--surface2)]">
+                    <span className="font-sans font-semibold text-[9px] uppercase tracking-wide opacity-70 mr-1">Club</span>{assignDialog.player.clubPosition || '—'}
                   </span>
                   {isOnPitch(assignDialog.player.id)
                     ? <span className="text-[color:var(--green)] flex items-center gap-1 text-[11px]"><Icon name="check" size={11} /> On pitch</span>
@@ -878,82 +913,6 @@ const handleFormationChange = useCallback((fmt: string) => {
                   </div>
                 </button>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Add player dialog ── */}
-      {showAdd && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 py-6" onClick={() => setShowAdd(false)}>
-          <div className="w-full max-w-[460px] rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface)] shadow-[var(--shadow-xl)] overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[color:var(--border)] shrink-0">
-              <div>
-                <div className="text-[15px] font-semibold text-[color:var(--text)]">Add Player</div>
-                <div className="text-[12px] text-[color:var(--muted)] mt-px">Added as unassigned — drag to pitch or assign</div>
-              </div>
-              <button onClick={() => setShowAdd(false)} aria-label="Close" className="tap w-8 h-8 grid place-items-center rounded-lg text-[color:var(--muted)] hover:text-[color:var(--text)] hover:bg-[color:var(--surface2)] border-none bg-transparent cursor-pointer">
-                <Icon name="close" size={15} />
-              </button>
-            </div>
-            <div className="p-5 flex flex-col gap-4 overflow-y-auto">
-              {addErr && (
-                <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-red-500/25 bg-red-500/[.07] text-[color:var(--red)] text-[13px]">
-                  <Icon name="error" size={14} />{addErr}
-                </div>
-              )}
-              <div>
-                <label className="block text-[12px] font-medium text-[color:var(--muted)] tracking-[.03em] mb-1.5">Player name *</label>
-                <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Full name"
-                  className="w-full h-10 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--field-bg)] text-[color:var(--text)] text-[14px] outline-none focus:border-[color:var(--green)]/60 transition-colors placeholder:text-[color:var(--faint)]" />
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[color:var(--muted)] tracking-[.03em] mb-1.5">Jersey number</label>
-                <input type="number" value={newNum} onChange={e => setNewNum(e.target.value)} placeholder="e.g. 10"
-                  className="w-full h-10 px-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--field-bg)] text-[color:var(--text)] text-[14px] outline-none focus:border-[color:var(--green)]/60 transition-colors placeholder:text-[color:var(--faint)]" />
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[color:var(--muted)] tracking-[.03em] mb-2">
-                  Natural position *{newPos && <span className="ml-1.5 text-[color:var(--green)]">— {ALL_POSITIONS.find(p => p.code === newPos)?.label}</span>}
-                </label>
-                <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface2)] overflow-hidden divide-y divide-[color:var(--border)]">
-                  {POS_GROUPS.map(group => (
-                    <div key={group} className="px-3 py-3">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="text-[10px] font-bold tracking-[.07em] uppercase" style={{ color: POS_GROUP_COLORS[group] }}>
-                          {POS_GROUP_LABELS[group]}
-                        </span>
-                        <div className="flex-1 h-px bg-[color:var(--border)]" />
-                      </div>
-                      <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))' }}>
-                        {ALL_POSITIONS.filter(p => p.group === group).map(pos => {
-                          const sel = newPos === pos.code;
-                          return (
-                            <button key={pos.code} type="button" onClick={() => setNewPos(pos.code)}
-                              className={`flex flex-col items-center px-2 py-2.5 rounded-lg border text-center cursor-pointer transition-all relative
-                                ${sel ? 'border-green-500/60 bg-green-500/15 shadow-[0_0_0_1px_rgba(34,197,94,.25)]' : 'border-[color:var(--border)] bg-[color:var(--surface3)] hover:border-green-500/30 hover:bg-[color:var(--hover-glow)]'}`}>
-                              {sel && (
-                                <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[color:var(--green)] grid place-items-center">
-                                  <Icon name="check" size={8} className="text-white" />
-                                </span>
-                              )}
-                              <span className={`text-[14px] font-extrabold leading-none font-mono ${sel ? 'text-[color:var(--green)]' : 'text-[color:var(--text)]'}`}>{pos.code}</span>
-                              <span className={`text-[9px] leading-tight mt-1 ${sel ? 'text-[color:var(--green)]/75' : 'text-[color:var(--faint)]'}`}>{pos.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2 pt-1">
-                <button onClick={() => setShowAdd(false)} className="flex-1 h-10 rounded-lg border border-[color:var(--border)] bg-transparent text-[color:var(--text)] text-[13px] font-medium cursor-pointer hover:border-[color:var(--green)]/40 transition-colors">Cancel</button>
-                <button onClick={handleAddPlayer} disabled={!newName.trim() || !newPos}
-                  className="flex-[2] h-10 rounded-lg border-none bg-[color:var(--green)] text-white text-[13px] font-medium cursor-pointer flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity disabled:opacity-40">
-                  <Icon name="add-circle" size={14} /> Add Player
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -1101,7 +1060,7 @@ const handleFormationChange = useCallback((fmt: string) => {
                           size={46}
                           number={player.number || undefined}
                           captain={(player.role ?? '').toLowerCase() === 'captain'}
-                          kit={getKitColors(team?.color, slot.pos === 'GK' || player.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)}
+                          kit={getKitColors(team?.color, slot.pos === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)}
                         />
                       </div>
                     ) : (
@@ -1143,12 +1102,12 @@ const handleFormationChange = useCallback((fmt: string) => {
                     onDragStart={() => handleDragStart(p.id)}
                     onDragEnd={handleDragEnd}
                     onClick={() => setAssignDialog({ player: p })}
-                    title={`${p.name} · ${p.naturalPosition}`}
+                    title={`${p.name} · club position ${p.clubPosition || 'not set'}`}
                     className="w-[58px] rounded-xl flex flex-col items-center cursor-pointer gap-0.5 py-1.5 select-none hover:bg-[color:var(--surface2)] transition-colors"
                   >
-                    <JerseyIcon size={40} number={p.number || undefined} kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
+                    <JerseyIcon size={40} number={p.number || undefined} kit={kitFor(p)} />
                     <span className="text-[10px] text-[color:var(--text)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
-                    <span className="text-[9px] font-bold text-[color:var(--blue)] font-mono">{p.naturalPosition}</span>
+                    <span className="text-[9px] font-bold text-[color:var(--blue)] font-mono">{p.clubPosition || '—'}</span>
                   </div>
                 ))}
                 {subs.length === 0 && (
@@ -1175,14 +1134,14 @@ const handleFormationChange = useCallback((fmt: string) => {
                       onDragStart={() => handleDragStart(p.id)}
                       onDragEnd={handleDragEnd}
                       onClick={() => setAssignDialog({ player: p })}
-                      title={`${p.name} · ${p.naturalPosition}`}
+                      title={`${p.name} · club position ${p.clubPosition || 'not set'}`}
                       className="w-[58px] rounded-xl flex flex-col items-center cursor-pointer gap-0.5 py-1.5 select-none hover:bg-[color:var(--surface2)] transition-colors"
                     >
                       <div className="opacity-55">
-                        <JerseyIcon size={40} number={p.number || undefined} kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)} />
+                        <JerseyIcon size={40} number={p.number || undefined} kit={kitFor(p)} />
                       </div>
                       <span className="text-[10px] text-[color:var(--faint)] text-center leading-tight truncate w-full px-0.5">{p.name.split(' ').pop()}</span>
-                      <span className="text-[9px] font-bold text-[color:var(--muted)] font-mono">{p.naturalPosition}</span>
+                      <span className="text-[9px] font-bold text-[color:var(--muted)] font-mono">{p.clubPosition || '—'}</span>
                     </div>
                   ))}
                 </div>
@@ -1202,12 +1161,16 @@ const handleFormationChange = useCallback((fmt: string) => {
                     {unassigned.length > 0 && <span className="text-[color:var(--faint)]">· {unassigned.length} unassigned</span>}
                   </div>
                 </div>
-                <button
-                  onClick={() => setShowAdd(true)}
-                  className="h-8 px-2.5 rounded-lg border border-green-500/35 bg-green-500/[.08] text-[color:var(--green)] text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 hover:bg-green-500/15 transition-colors"
-                >
-                  <Icon name="add-circle" size={13} /> Add
-                </button>
+                {/* Players are only ever added on the club page, so a lineup can only use players the club recognises. */}
+                {teamId && (
+                  <button
+                    onClick={() => router.push(`/clubs/${teamId}`)}
+                    title="Players are added on the club page"
+                    className="h-8 px-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] text-[color:var(--text)] text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 hover:border-green-500/35 transition-colors"
+                  >
+                    <Icon name="squad" size={13} /> Manage squad
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-col gap-1.5 overflow-y-auto" style={{ maxHeight: 500 }}>
@@ -1252,7 +1215,7 @@ const handleFormationChange = useCallback((fmt: string) => {
                               size={38}
                               number={p.number || undefined}
                               captain={(p.role ?? '').toLowerCase() === 'captain'}
-                              kit={getKitColors(team?.color, p.naturalPosition === 'GK', isHome ? 'Home' : 'Away', team?.gk_color)}
+                              kit={kitFor(p)}
                             />
                           </div>
                           {onPitch && (
@@ -1263,24 +1226,19 @@ const handleFormationChange = useCallback((fmt: string) => {
                         </div>
 
                         <div className="flex-1 min-w-0">
+                          {/* The captain is marked once, by the badge on the shirt. */}
+                          <div className="text-[13px] font-medium text-[color:var(--text)] truncate leading-snug">{p.name}</div>
                           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          <div className="text-[13px] font-medium text-[color:var(--text)] truncate leading-snug">{p.name} </div>
-                           {p.role.toLowerCase() =="captain" && (<span className={`text-[14px] font-bold px-1.5 py-px rounded border font-mono
-                              ${'text-[color:var(--green)] border-black-500/25 bg-black-500/25'}`}>
-                              C
-                            </span>)}
-                           
-                          </div>
-                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span className={`text-[10px] font-bold px-1.5 py-px rounded border font-mono
-                              ${onPitch
-                                ? 'text-[color:var(--green)] border-green-500/35 bg-green-500/10'
-                                : isStarter
-                                  ? 'text-[color:var(--green)] border-green-500/25 bg-green-500/[.06]'
-                                  : isSub
-                                    ? 'text-[color:var(--blue)] border-blue-500/25 bg-blue-500/[.06]'
-                                    : 'text-[color:var(--faint)] border-[color:var(--border)] bg-[color:var(--surface3)]'}`}>
-                              {p.naturalPosition}
+                            {/* Two different positions: where he is fielded in this match, and where the club lists him. */}
+                            {lineupPosOf(p) && (
+                              <span title="Position on the pitch in this match"
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-px rounded border font-mono text-[color:var(--green)] border-green-500/35 bg-green-500/10">
+                                <span className="font-sans font-semibold text-[8px] uppercase tracking-wide opacity-70">Pitch</span>{lineupPosOf(p)}
+                              </span>
+                            )}
+                            <span title="Position the club lists him at"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-px rounded border font-mono text-[color:var(--muted)] border-[color:var(--border)] bg-[color:var(--surface3)]">
+                              <span className="font-sans font-semibold text-[8px] uppercase tracking-wide opacity-70">Club</span>{p.clubPosition || '—'}
                             </span>
                             <span className="text-[10px] text-[color:var(--faint)]">#{p.number || '—'}</span>
                           </div>

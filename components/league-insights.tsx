@@ -114,7 +114,7 @@ export function LeagueInsights({ analytics: a, sponsorship: sp }: { analytics: L
           <Stat label="Sponsorship value" value={fmtMoney(sp.summary.league_sponsorship_total)} sub={`${sp.summary.active_sponsors} active sponsors`} />
           <Stat label="Open bids" value={sp.summary.open_bids} />
           <Stat label="Match bids" value={fmtMoney(sp.summary.match_bids_total)} sub="in this league’s matches" />
-          <Stat label="Ad impressions" value={num(sp.summary.ad_impressions)} sub={`${sp.summary.ads_running} ads on air`} />
+          <Stat label="Ad plays" value={num(sp.summary.ad_plays)} sub={`${sp.summary.ads_running} ads on air`} />
         </div>
         {sp.sponsors.length === 0 ? <Empty>No sponsors yet. Advertisers can bid for league slots from KES 50,000.</Empty> : (
           <div className="overflow-x-auto">

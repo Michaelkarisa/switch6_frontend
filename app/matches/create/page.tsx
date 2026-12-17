@@ -29,6 +29,23 @@ import {
 const FORMATIONS = ['4-3-3', '4-4-2', '4-2-3-1', '3-5-2', '3-4-3', '5-3-2', '4-5-1', '4-1-4-1'];
 const STATUSES = ['upcoming', 'scheduled', 'live'];
 
+const SelectedBox = ({
+  name,
+  icon,
+  onClear,
+}: {
+  name: string;
+  icon?: React.ReactNode;
+  onClear: () => void;
+}) => (
+  <div className="flex items-center justify-between rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3">
+    <span className="inline-flex items-center gap-2 font-black text-green-400">{icon}{name}</span>
+    <button onClick={onClear} className="grid place-items-center text-slate-400 hover:text-red-400">
+      <X size={15} />
+    </button>
+  </div>
+);
+
 export default function CreateMatchPage() {
   useRoleGuard([ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN_CONTENT, ROLES.ADMIN]);
   const router = useRouter();
@@ -298,23 +315,6 @@ export default function CreateMatchPage() {
       setLoading(false);
     }
   };
-
-  const SelectedBox = ({
-    name,
-    icon,
-    onClear,
-  }: {
-    name: string;
-    icon?: React.ReactNode;
-    onClear: () => void;
-  }) => (
-    <div className="flex items-center justify-between rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3">
-      <span className="inline-flex items-center gap-2 font-black text-green-400">{icon}{name}</span>
-      <button onClick={onClear} className="grid place-items-center text-slate-400 hover:text-red-400">
-        <X size={15} />
-      </button>
-    </div>
-  );
 
   return (
     <PageShell title="Create Match">

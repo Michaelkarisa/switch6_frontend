@@ -35,24 +35,29 @@ const fmt = (n: number) =>
 
 // ─── rich analytics shape from updated backend ───────────────
 interface RichAdAnalytics {
-  // Core funnel
-  impressions:         number;
-  plays:               number;
-  completed:           number;
-  // Rates
-  play_rate_pct:       number;
-  completion_rate_pct: number;
-  // Watch-time
-  total_play_time:     number;   // seconds
-  avg_play_time:       number;   // seconds
-  // Audience
-  avg_viewers:         number;
-  peak_viewers:        number;
-  // Breakdowns
-  by_period:           Record<string, number>;
-  by_platform:         Record<string, number>;
-  impressions_per_day: { date: string; count: number }[];
+  plays:                  number;
+  matches:                number;
+  by_period:              Record<string, number>;
+  plays_per_day:          { date: string; count: number }[];
+  audience_by_platform:   Record<string, { plays: number; avg_concurrent: number; peak_concurrent: number }>;
+  plays_without_audience: number;
   by_match:            Record<string, number>;
+  match_labels?:       Record<string, string>;
+  // Is the money doing the work
+  reach?: {
+    matches: number;
+    total:   number;                       // not de-duplicated across matches or platforms
+    basis:   'concurrent_at_play' | 'none';
+    plays_without_audience: number;
+    by_platform: Record<string, { viewers: number; matches: number; basis: string }>;
+    by_match: { match_id: string; label: string; match_date: string | null; viewers: number }[];
+  };
+  spend?: { currency: string; total: number; general: number; match_bids: number; league_bids: number; pending: number };
+  efficiency?: {
+    cost_per_viewer:         number | null;
+    cost_per_1000_viewers:   number | null;
+    cost_per_play:           number | null;
+  };
 }
 
 // ─── sub-components ──────────────────────────────────────────
@@ -183,35 +188,22 @@ export function AdvertiserAnalyticsPanel({ ads, single = false }: { ads: Adverti
   }
 
   // Build derived data for charts
-  const impressions  = data?.impressions         ?? 0;
-  const plays        = data?.plays               ?? 0;
-  const completed    = data?.completed           ?? 0;
-  const playRatePct  = data?.play_rate_pct       ?? 0;
-  const compRatePct  = data?.completion_rate_pct ?? 0;
-  const avgPlay      = data?.avg_play_time        ?? 0;
-  const totalPlay    = data?.total_play_time      ?? 0;
-  const avgViewers   = data?.avg_viewers          ?? 0;
-  const peakViewers  = data?.peak_viewers         ?? 0;
-
-  const funnelData = [
-    { stage: 'Impressions', value: impressions, fill: BLUE  },
-    { stage: 'Plays',       value: plays,       fill: GREEN },
-    { stage: 'Completions', value: completed,   fill: GOLD  },
-  ];
+  const plays        = data?.plays ?? 0;
 
   const periodPie = Object.entries(data?.by_period ?? {})
     .map(([name, value]) => ({ name, value: value as number }));
 
-  const platformPie = Object.entries(data?.by_platform ?? {})
-    .map(([name, value]) => ({ name, value: value as number }));
+  // Audience while the ad played, per platform (never added together).
+  const platformPie = Object.entries(data?.reach?.by_platform ?? {})
+    .map(([name, p]) => ({ name, value: p.viewers }));
 
-  const perDay = (data?.impressions_per_day ?? []);
+  const perDay = (data?.plays_per_day ?? []);
 
-  const radialData = [
-    { name: 'Completion %', value: compRatePct, fill: GREEN },
-    { name: 'Play rate %',  value: playRatePct, fill: BLUE  },
-  ];
-
+  const reach = data?.reach;
+  const spend = data?.spend;
+  const eff   = data?.efficiency;
+  const money = (n: number | null | undefined, dp = 0) =>
+    n == null ? '—' : `${spend?.currency ?? 'KES'} ${n.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
   const fmtTime = (secs: number) => {
     if (secs < 60) return `${Math.round(secs)}s`;
     return `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s`;
@@ -266,26 +258,100 @@ export function AdvertiserAnalyticsPanel({ ads, single = false }: { ads: Adverti
             </div>
           )}
 
-          {/* KPI row */}
+          {/* The ad itself */}
+          {selectedAd?.file_url && (
+            <div className="broadcast-card rounded-lg p-4">
+              <SectionTitle>Your ad</SectionTitle>
+              {selectedAd.file_type === 'video'
+                ? <video key={selectedAd.id} src={selectedAd.file_url} controls playsInline preload="metadata" className="w-full max-h-[360px] rounded-lg bg-black" />
+                : <img src={selectedAd.file_url} alt={selectedAd.title} className="max-w-full max-h-[360px] mx-auto rounded-lg object-contain" />}
+            </div>
+          )}
+
+          {/* Is the money doing the work? */}
+          {reach && spend && eff && (
+            <div className="broadcast-card rounded-lg p-4 flex flex-col gap-4">
+              <div>
+                <SectionTitle>Is your money doing the work?</SectionTitle>
+                <p className="text-[12px] text-[color:var(--muted)] -mt-2 mb-0">
+                  What this campaign cost, how many viewers it reached across the matches it ran in, and what each viewer cost you.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StatCard label="Amount spent" value={money(spend.total)} icon={<TrendingUp size={14}/>} color={GOLD}
+                  sub={spend.pending > 0 ? `plus ${money(spend.pending)} awaiting a bid result` : 'paid and not refunded'} />
+                <StatCard label="Total reach" value={fmt(reach.total)} icon={<Users size={14}/>} color={BLUE}
+                  sub={`viewers across ${reach.matches} ${reach.matches === 1 ? 'match' : 'matches'}`} />
+                <StatCard label="Cost per viewer" value={money(eff.cost_per_viewer, 2)} icon={<Eye size={14}/>} color={GREEN}
+                  sub={eff.cost_per_1000_viewers != null ? `${money(eff.cost_per_1000_viewers, 2)} per 1,000 viewers` : 'needs spend and reach'} />
+                <StatCard label="Cost per ad play" value={money(eff.cost_per_play, 2)} icon={<CheckCircle2 size={14}/>} color={PURPLE}
+                  sub={spend.total > 0 && plays > 0 ? `${money(spend.total)} ÷ ${plays.toLocaleString()} plays` : 'spend ÷ times played'} />
+              </div>
+              {reach.total === 0 ? (
+                <div className="text-[13px] text-[color:var(--muted)]">
+                  No audience has been recorded yet for the matches this ad ran in, so cost per viewer cannot be worked out.
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <div className="text-[12px] font-semibold text-[color:var(--text)] mb-2">Reach by platform</div>
+                      <div className="flex flex-col gap-1.5">
+                        {Object.entries(reach.by_platform).map(([name, p]) => (
+                          <div key={name} className="flex items-center justify-between text-[12px]">
+                            <span className="text-[color:var(--text2)] capitalize">{name} <span className="text-[color:var(--muted)]">· {p.matches} {p.matches === 1 ? 'match' : 'matches'}</span></span>
+                            <span className="font-semibold text-[color:var(--text)]">{p.viewers.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[12px] font-semibold text-[color:var(--text)] mb-2">Biggest matches</div>
+                      <div className="flex flex-col gap-1.5">
+                        {reach.by_match.slice(0, 5).map(m => (
+                          <div key={m.match_id} className="flex items-center justify-between gap-3 text-[12px]">
+                            <span className="text-[color:var(--text2)] truncate">{m.label}{m.match_date ? <span className="text-[color:var(--muted)]"> · {m.match_date}</span> : null}</span>
+                            <span className="font-semibold text-[color:var(--text)] shrink-0">{m.viewers.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[color:var(--muted)] m-0">
+                    Reach is the largest audience watching on each platform while your ad played, added up across matches. It is not de-duplicated: platforms do not share who watched, so a person who watched two matches is counted twice.{reach.plays_without_audience > 0 ? ` ${reach.plays_without_audience} ${reach.plays_without_audience === 1 ? 'play has' : 'plays have'} no audience recorded and ${reach.plays_without_audience === 1 ? 'is' : 'are'} not counted.` : ''}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Plays */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard label="Impressions"     value={fmt(impressions)} sub="ad injections"        icon={<Eye size={14}/>}          color="var(--blue)"   />
-            <StatCard label="Plays"           value={fmt(plays)}       sub="started"               icon={<Play size={14}/>}         color="var(--green)"  />
-            <StatCard label="Completions"     value={fmt(completed)}   sub="watched to end"        icon={<CheckCircle2 size={14}/>} color="var(--gold)"   />
-            <StatCard label="Completion rate" value={`${compRatePct}%`} sub={`${playRatePct}% play rate`} icon={<TrendingUp size={14}/>} color="var(--muted)" />
+            <StatCard label="Times played" value={fmt(plays)} sub="ads are part of the stream" icon={<Play size={14}/>} color="var(--green)" />
+            <StatCard label="Matches" value={fmt(data?.matches ?? 0)} sub="where it played" icon={<Globe size={14}/>} color="var(--blue)" />
           </div>
 
-          {/* Second KPI row */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard label="Avg watch time" value={fmtTime(avgPlay)}      sub="per play"       icon={<Clock size={14}/>}    color={TEAL}   />
-            <StatCard label="Total watch time" value={fmtTime(totalPlay)}  sub="cumulative"     icon={<Activity size={14}/>} color={PURPLE} />
-            <StatCard label="Avg viewers"    value={fmt(avgViewers)}        sub="per event"      icon={<Users size={14}/>}    color={BLUE}   />
-            <StatCard label="Peak viewers"   value={fmt(peakViewers)}       sub="single event"   icon={<Globe size={14}/>}    color={GOLD}   />
-          </div>
+          {/* Audience while the ad played, per platform */}
+          {Object.keys(data?.audience_by_platform ?? {}).length > 0 && (
+            <div className="broadcast-card rounded-lg p-4">
+              <SectionTitle>Audience while your ad played</SectionTitle>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Object.entries(data!.audience_by_platform).map(([name, p]) => (
+                  <div key={name} className="rounded-lg bg-[color:var(--surface2)] p-3">
+                    <div className="text-[12px] font-semibold text-[color:var(--text)] capitalize mb-1.5">{name}</div>
+                    <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Average watching</span><span className="font-semibold text-[color:var(--text)] tabular-nums">{fmt(p.avg_concurrent)}</span></div>
+                    <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Largest audience</span><span className="font-semibold text-[color:var(--text)] tabular-nums">{fmt(p.peak_concurrent)}</span></div>
+                    <div className="flex justify-between text-[12px]"><span className="text-[color:var(--muted)]">Plays measured</span><span className="font-semibold text-[color:var(--text)] tabular-nums">{p.plays}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Impressions trend */}
           {perDay.length > 0 && (
             <div className="broadcast-card rounded-lg p-4">
-              <SectionTitle>Impressions per day</SectionTitle>
+              <SectionTitle>Plays per day</SectionTitle>
               <ResponsiveContainer width="100%" height={180}>
                 <AreaChart data={perDay} margin={{ top:4, right:4, bottom:0, left:0 }}>
                   <defs>
@@ -299,107 +365,29 @@ export function AdvertiserAnalyticsPanel({ ads, single = false }: { ads: Adverti
                     tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
                   <YAxis tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false} width={32} />
                   <Tooltip content={<ChartTooltip />} />
-                  <Area type="monotone" dataKey="count" name="Impressions" stroke={BLUE} strokeWidth={2} fill="url(#impGrad)" />
+                  <Area type="monotone" dataKey="count" name="Plays" stroke={BLUE} strokeWidth={2} fill="url(#impGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
 
-          {/* Funnel + Engagement radial */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="broadcast-card rounded-lg p-4">
-              <SectionTitle>Campaign funnel</SectionTitle>
-              <ResponsiveContainer width="100%" height={180}>
-                <BarChart layout="vertical" data={funnelData} margin={{ top:0, right:16, bottom:0, left:0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,.06)" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize:10, fill:MUTED }} tickLine={false} axisLine={false}
-                    tickFormatter={v => fmt(v)} />
-                  <YAxis type="category" dataKey="stage" tick={{ fontSize:11, fill:MUTED }} tickLine={false} axisLine={false} width={80} />
-                  <Tooltip formatter={(v: unknown) => [(v as number).toLocaleString(), '']} />
-                  <Bar dataKey="value" name="Count" radius={[0,3,3,0]}>
-                    {funnelData.map((d, i) => <Cell key={i} fill={d.fill} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-              {/* drop-off indicators */}
-              <div className="flex gap-4 mt-3">
-                {[
-                  { label: 'Play rate',       value: `${playRatePct}%`,  color: BLUE  },
-                  { label: 'Completion rate', value: `${compRatePct}%`,  color: GOLD  },
-                ].map(({ label, value, color }) => (
-                  <div key={label} className="flex-1 text-center py-2 rounded-lg bg-[color:var(--surface2)]">
-                    <div className="text-[18px] font-bold" style={{ color }}>{value}</div>
-                    <div className="text-[11px] text-[color:var(--muted)]">{label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="broadcast-card rounded-lg p-4">
-              <SectionTitle>Engagement scores</SectionTitle>
-              <ResponsiveContainer width="100%" height={180}>
-                <RadialBarChart cx="50%" cy="50%" innerRadius="25%" outerRadius="90%"
-                  data={radialData}>
-                  <RadialBar dataKey="value" background={{ fill: 'rgba(255,255,255,.04)' }} cornerRadius={4} />
-                  <Tooltip formatter={(v: unknown) => `${v as number}%`} />
-                </RadialBarChart>
-              </ResponsiveContainer>
-              <div className="flex gap-4 justify-center mt-2">
-                {radialData.map(d => (
-                  <div key={d.name} className="flex items-center gap-1.5 text-[11px] text-[color:var(--muted)]">
-                    <div className="w-2 h-2 rounded-full" style={{ background: d.fill }} />
-                    {d.name}: <span className="font-semibold" style={{ color: d.fill }}>{d.value}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
           {/* Period + Platform pies */}
           <div className="grid gap-4 md:grid-cols-2">
-            <PieCard title="Impressions by match period" data={periodPie} />
-            <PieCard title="Impressions by platform"    data={platformPie} />
+            <PieCard title="Plays by match period" data={periodPie} />
+            <PieCard title="Audience by platform" data={platformPie} />
           </div>
-
-          {/* Watch time breakdown bar */}
-          {(avgPlay > 0 && selectedAd) && (
-            <div className="broadcast-card rounded-lg p-4">
-              <SectionTitle>Watch-time vs ad length</SectionTitle>
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="text-[color:var(--muted)]">Ad duration</span>
-                  <span className="font-semibold text-[color:var(--text)]">{selectedAd.duration}s</span>
-                </div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="text-[color:var(--muted)]">Avg watch time</span>
-                  <span className="font-semibold text-[color:var(--text)]">{fmtTime(avgPlay)}</span>
-                </div>
-                {/* Progress bar */}
-                <div className="relative h-3 rounded-full bg-[color:var(--surface3)] overflow-hidden">
-                  <div className="absolute left-0 top-0 h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, selectedAd.duration > 0 ? avgPlay / selectedAd.duration * 100 : 0)}%`,
-                      background: compRatePct >= 70 ? GREEN : compRatePct >= 40 ? GOLD : RED,
-                    }} />
-                </div>
-                <div className="text-[11px] text-[color:var(--muted)]">
-                  Viewers watched {Math.round(Math.min(100, selectedAd.duration > 0 ? avgPlay / selectedAd.duration * 100 : 0))}% of the ad on average
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Match distribution (if available) */}
           {Object.keys(data.by_match ?? {}).length > 0 && (
             <div className="broadcast-card rounded-lg overflow-hidden">
               <div className="px-4 py-3 border-b border-[color:var(--border)] text-[13px] font-semibold text-[color:var(--text)]">
-                Events by match
+                Plays by match
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-[color:var(--border)]">
-                      {['Match ID', 'Events', 'Share'].map(h => (
+                      {['Match', 'Plays', 'Share'].map(h => (
                         <th key={h} className="text-left px-4 py-3 text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)]">{h}</th>
                       ))}
                     </tr>
@@ -409,7 +397,7 @@ export function AdvertiserAnalyticsPanel({ ads, single = false }: { ads: Adverti
                       const total = Object.values(data.by_match).reduce((s, v) => s + (v as number), 0);
                       return (
                         <tr key={matchId} className="border-b border-[color:var(--border)] last:border-0 hover:bg-[color:var(--surface2)] transition-colors">
-                          <td className="px-4 py-3 font-mono text-[11px] text-[color:var(--muted)]">{matchId.slice(0, 8)}…</td>
+                          <td className="px-4 py-3 text-[color:var(--text)]">{data.match_labels?.[matchId] ?? 'Match no longer available'}</td>
                           <td className="px-4 py-3 font-semibold text-[color:var(--text)]">{(count as number).toLocaleString()}</td>
                           <td className="px-4 py-3 text-[color:var(--muted)]">
                             {total > 0 ? Math.round((count as number) / total * 100) : 0}%

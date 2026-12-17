@@ -2,10 +2,12 @@
 import { useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { registerUser, setRoleCookie, UserPrefs, roleDashboard, ROLES } from '@/lib/api';
+import { registerUser, UserPrefs, roleDashboard, ROLES } from '@/lib/api';
 import { Radio } from 'lucide-react';
 import { Icon } from '@/components/ui';
 import { useTheme } from '@/lib/ThemeContext';
+import { AD_CATEGORY_GROUPS, LICENSED_CATEGORIES } from '@/lib/ad-categories';
+import { LEGAL_VERSION } from '@/lib/legal';
 
 // Advertiser and Broadcaster are self-serve.
 // Admin is created only via the seeder — not shown here.
@@ -33,20 +35,6 @@ const TYPE_OPTIONS: { value: string; label: string; enabled: boolean }[] = [
   { value: 'rugby',      label: 'Rugby (coming soon)',      enabled: false },
 ];
 
-// What an advertiser says they will advertise. Keys match the backend's AdvertiserProfile::CATEGORIES.
-const AD_CATEGORIES: { value: string; label: string }[] = [
-  { value: 'betting',    label: 'Betting & gaming (licence required)' },
-  { value: 'alcohol',    label: 'Alcohol & tobacco' },
-  { value: 'telecom',    label: 'Telecom & internet' },
-  { value: 'finance',    label: 'Banking, SACCO & insurance' },
-  { value: 'retail',     label: 'Retail & e-commerce' },
-  { value: 'fmcg',       label: 'Food & beverages' },
-  { value: 'education',  label: 'Education & training' },
-  { value: 'health',     label: 'Health & wellness' },
-  { value: 'automotive', label: 'Automotive' },
-  { value: 'other',      label: 'Other' },
-];
-
 export default function RegisterPage() {
   const router   = useRouter();
   const { mode } = useTheme();
@@ -68,6 +56,7 @@ export default function RegisterPage() {
   const [licenseFile,   setLicenseFile]   = useState<File | null>(null);
   const [policyOk,      setPolicyOk]      = useState(false);
   const [agreed,   setAgreed]   = useState(false);
+  const [marketing, setMarketing] = useState(false);   // optional, never pre-ticked
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const [success,  setSuccess]  = useState('');
@@ -108,21 +97,21 @@ export default function RegisterPage() {
     else if (!/^[\w-.]+@([\w-]+\.)+[\w]{2,}$/.test(email)) e.email = 'Enter a valid email';
     if (!phone.trim()) e.phone    = 'Phone number is required';
     if (!passwordOk)   e.password = 'Use 8+ chars with uppercase, lowercase and a number';
-    if (!agreed)       e.agreed   = 'You must accept the terms to continue';
+    if (!agreed)       e.agreed   = 'You must accept the Terms and Privacy Policy to continue';
     setErrs(e);
     return Object.keys(e).length === 0;
   };
 
   const isAdvertiser = role === ROLES.ADVERTISER;
-  const isBetting = category === 'betting';
+  const isBetting = LICENSED_CATEGORIES.includes(category);
 
   const validateStep2 = () => {
     const e: Record<string, string> = {};
     if (!businessName.trim()) e.businessName = 'Tell us the name of your business or brand';
     if (!category)            e.category     = 'Choose what you will advertise';
     if (summary.trim().length < 20) e.summary = 'Describe what you will advertise (at least 20 characters)';
-    if (isBetting && !licenseNo.trim()) e.licenseNo = 'Your betting licence number is required';
-    if (isBetting && !licenseFile)      e.licenseFile = 'Upload a copy of your betting licence';
+    if (isBetting && !licenseNo.trim()) e.licenseNo = 'Your betting or gambling licence number is required';
+    if (isBetting && !licenseFile)      e.licenseFile = 'Upload a copy of your betting or gambling licence';
     if (!policyOk)            e.policy       = 'You must accept the advertising policy';
     setErrs(prev => ({ ...prev, ...e }));
     return Object.keys(e).length === 0;
@@ -145,18 +134,17 @@ export default function RegisterPage() {
         const form = new FormData();
         Object.entries({ name, email, phone, password, role, game_type: 'football', business_name: businessName.trim(), category, advertising_summary: summary.trim(), accept_ad_policy: '1' })
           .forEach(([k, v]) => form.append(k, String(v)));
+        form.append('accepted_terms', '1'); form.append('terms_version', LEGAL_VERSION); form.append('marketing_consent', marketing ? '1' : '0');
         if (website.trim()) form.append('website', website.trim());
         if (isBetting) { form.append('license_number', licenseNo.trim()); if (licenseFile) form.append('license_file', licenseFile); }
         payload = form;
       } else {
-        payload = { name, email, phone, password, role, game_type: 'football' };
+        payload = { name, email, phone, password, role, game_type: 'football', accepted_terms: true, terms_version: LEGAL_VERSION, marketing_consent: marketing };
       }
-      const user = await registerUser(payload);
-      UserPrefs.save(user);
-      if (user.role) setRoleCookie(user.role);
-      const dest = role === ROLES.ADVERTISER ? '/advertisement' : '/dashboard';
-      setSuccess(`Workspace created. Opening ${role === ROLES.ADVERTISER ? 'campaign centre' : 'broadcast dashboard'}…`);
-      router.push(dest);
+      // The account exists but is not signed in yet: the person confirms the emailed code first.
+      const res = await registerUser(payload);
+      setSuccess('Account created. Check your email for a verification code…');
+      router.push(`/verify-email?email=${encodeURIComponent(res.email)}`);
     } catch (e: any) {
       setError(e.message || 'Registration failed. Please try again.');
     } finally { setLoading(false); }
@@ -172,7 +160,7 @@ export default function RegisterPage() {
     <div data-theme={mode} className="min-h-dvh w-full flex flex-col bg-[var(--app-bg)] text-[var(--text)]">
 
       {/* Mobile header */}
-      <div className="reg-mobile-bar hidden items-center justify-between px-4 py-[10px] border-b border-[var(--border)] bg-[var(--topbar-bg)] backdrop-blur-xl sticky top-0 z-50">
+      <div className="flex lg:hidden items-center justify-between px-4 py-[10px] border-b border-[var(--border)] bg-[var(--topbar-bg)] backdrop-blur-xl sticky top-0 z-50">
         <div className="flex items-center gap-[10px]">
           <span className="grid place-items-center rounded-[10px] w-8 h-8 shrink-0 bg-gradient-to-br from-blue-500 to-green-500">
             <img src={'/ic_launcher.png'} alt=''/>
@@ -184,16 +172,14 @@ export default function RegisterPage() {
         </div>
       </div>
 
-      <div className="flex-1 flex min-h-[600px]">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
 
-        {/* Form pane */}
-        <div className="reg-form-pane flex flex-col w-full max-w-[540px] shrink-0 bg-[var(--surface)] border-r border-[var(--border)] relative z-10">
-          <div className="absolute top-0 inset-x-0 h-60 pointer-events-none bg-[radial-gradient(ellipse_90%_60%_at_50%_-10%,rgba(34,197,94,.09),transparent)]" />
-
-          <div className="relative flex flex-col px-[clamp(20px,6vw,44px)] py-[clamp(24px,5vw,44px)] pb-9">
+        {/* Left pane: who you are. Pinned to the top so hiding a row below never moves what is above it. */}
+        <div className="relative bg-[var(--surface)] flex flex-col justify-start">
+          <div className="relative w-full max-w-[560px] mx-auto flex flex-col px-5 py-6 lg:px-10 lg:py-8">
 
             {/* Logo */}
-            <Link href="/" className="reg-logo-desktop hidden items-center gap-3 mb-7 no-underline w-fit">
+            <Link href="/" className="hidden lg:inline-flex items-center gap-3 mb-5 no-underline w-fit">
               <span className="grid place-items-center rounded-xl w-10 h-10 shrink-0 bg-gradient-to-br from-blue-500 to-green-500">
                 <img src={'/ic_launcher.png'} alt=''/>
               </span>
@@ -202,7 +188,6 @@ export default function RegisterPage() {
                 <small className="block text-[11px] text-[var(--muted)] font-normal">Sports Broadcast OS</small>
               </span>
             </Link>
-            <div className="reg-logo-mobile-gap mb-5" />
 
             {/* Heading */}
             <div className="mb-5 transition-[opacity,transform] duration-[450ms] ease-out" style={{ opacity: ready ? 1 : 0, transform: ready ? 'none' : 'translateY(12px)' }}>
@@ -229,8 +214,8 @@ export default function RegisterPage() {
             )}
 
             <div className="flex flex-col gap-4 transition-[opacity,transform] duration-[450ms] ease-out delay-[50ms]" style={{ opacity: ready ? 1 : 0, transform: ready ? 'none' : 'translateY(14px)' }}>
-
               {/* ── Role selector ─────────────────────────────── */}
+              <div className={isAdvertiser && step === 2 ? 'hidden' : 'flex flex-col gap-4'}>
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Workspace type</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -257,7 +242,7 @@ export default function RegisterPage() {
                     <p className="text-[10px] font-semibold text-[var(--muted)] uppercase tracking-[.05em] mb-1.5">
                       {selectedRole.label} includes
                     </p>
-                    <div className="flex flex-col gap-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                       {selectedRole.features.map(f => (
                         <div key={f} className="flex items-center gap-1.5 text-[11px] text-[var(--text2)]">
                           <Icon name="check" size={11} className="text-[var(--green)] shrink-0" />
@@ -268,7 +253,6 @@ export default function RegisterPage() {
                   </div>
                 )}
               </div>
-              <div className={isAdvertiser && step === 2 ? "hidden" : "contents"}>
               {selectedRole?.key == "broadcaster"&&(
               <div>
                 <label htmlFor="game-type" className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Game</label>
@@ -280,8 +264,68 @@ export default function RegisterPage() {
                 </div>
                 <p className="mt-1.5 text-xs text-[var(--muted)]">We’re focused on football for now. More games are coming.</p>
               </div>)}
-              {/* Name + Email */}
-              <div className="reg-two-col grid grid-cols-2 gap-3.5">
+              </div>
+
+              {/* Step 2, left half */}
+              {isAdvertiser && step === 2 && (
+                <>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-3.5 text-[13px] text-[var(--muted)] leading-[1.55]">
+                    <strong className="text-[var(--text)]">Step 2 of 2 · About your advertising.</strong> We use this to keep ads relevant and legal. It also decides who may sponsor leagues.
+                  </div>
+                  <div className="flex flex-col gap-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Business or brand name</label>
+                    <div className={fieldCls(errs.businessName)}><input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Savanna Sports Ltd" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                    {errs.businessName && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.businessName}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">What will you advertise?</label>
+                    <div className={fieldCls(errs.category)}>
+                      <select value={category} onChange={e => setCategory(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans">
+                        <option value="">Choose a category…</option>
+                        {AD_CATEGORY_GROUPS.map(g => (
+                          <optgroup key={g.group} label={g.group}>
+                            {g.items.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                    {errs.category && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.category}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Website <span className="normal-case font-normal">· optional</span></label>
+                    <div className={fieldCls()}><input type="url" value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                  </div>
+                  {isBetting && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/[.07] p-3.5 flex flex-col gap-3">
+                      <p className="m-0 text-[13px] text-[var(--text)]">Betting and gambling advertisers must provide a valid licence. You can start advertising once an admin has verified it.</p>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Licence number</label>
+                        <div className={fieldCls(errs.licenseNo)}><input value={licenseNo} onChange={e => setLicenseNo(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
+                        {errs.licenseNo && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseNo}</p>}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Copy of your licence (PDF, JPG or PNG, up to 10 MB)</label>
+                        <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setLicenseFile(e.target.files?.[0] ?? null)} className="text-[13px] text-[var(--text)]" />
+                        {errs.licenseFile && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseFile}</p>}
+                      </div>
+                    </div>
+                  )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right pane: your account, terms and submit */}
+        <div className="relative bg-[var(--surface)] flex flex-col justify-center">
+          <div className="relative w-full max-w-[560px] mx-auto flex flex-col px-5 py-6 lg:px-10 lg:py-8">
+            <div className="flex flex-col gap-4 transition-[opacity,transform] duration-[450ms] ease-out delay-[50ms]" style={{ opacity: ready ? 1 : 0, transform: ready ? 'none' : 'translateY(14px)' }}>
+              {/* Account details */}
+              <div className={isAdvertiser && step === 2 ? 'hidden' : 'flex flex-col gap-4'}>
+              {/* Name + Phone */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Full name</label>
                   <div className={fieldCls(errs.name)}>
@@ -290,17 +334,6 @@ export default function RegisterPage() {
                   </div>
                   {errs.name && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.name}</p>}
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Email address</label>
-                  <div className={fieldCls(errs.email)}>
-                    <span className="absolute left-[14px] text-[var(--faint)] flex"><Icon name="mail" size={16} /></span>
-                    <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@club.com" className={inputCls} />
-                  </div>
-                  {errs.email && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.email}</p>}
-                </div>
-              </div>
-
-              {/* Phone */}
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Phone number</label>
                 <div className={fieldCls(errs.phone)}>
@@ -309,7 +342,18 @@ export default function RegisterPage() {
                 </div>
                 {errs.phone && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.phone}</p>}
               </div>
-             
+              </div>
+
+              {/* Email */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Email address</label>
+                  <div className={fieldCls(errs.email)}>
+                    <span className="absolute left-[14px] text-[var(--faint)] flex"><Icon name="mail" size={16} /></span>
+                    <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@club.com" className={inputCls} />
+                  </div>
+                  {errs.email && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.email}</p>}
+                </div>
+
               {/* Password */}
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Password</label>
@@ -352,51 +396,15 @@ export default function RegisterPage() {
               </div>
 
               </div>
-              {/* Step 2 — advertisers only: what will you advertise, and what happens if you stray from it */}
+              {/* Step 2, right half */}
               {isAdvertiser && step === 2 && (
-                <div className="flex flex-col gap-4">
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-3.5 text-[13px] text-[var(--muted)] leading-[1.55]">
-                    <strong className="text-[var(--text)]">Step 2 of 2 · About your advertising.</strong> We use this to keep ads relevant and legal. It also decides who may sponsor leagues.
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Business or brand name</label>
-                    <div className={fieldCls(errs.businessName)}><input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Savanna Sports Ltd" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
-                    {errs.businessName && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.businessName}</p>}
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">What will you advertise?</label>
-                    <div className={fieldCls(errs.category)}>
-                      <select value={category} onChange={e => setCategory(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans">
-                        <option value="">Choose a category…</option>
-                        {AD_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                      </select>
-                    </div>
-                    {errs.category && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.category}</p>}
-                  </div>
+                <>
+                  <div className="flex flex-col gap-4">
                   <div>
                     <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Describe your products or services</label>
                     <div className={fieldCls(errs.summary)}><textarea value={summary} onChange={e => setSummary(e.target.value)} rows={3} maxLength={1000} placeholder="What will your ads promote?" className="w-full bg-transparent border-none outline-none text-[15px] text-[var(--text)] p-3 font-sans resize-y" /></div>
                     {errs.summary && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.summary}</p>}
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Website <span className="normal-case font-normal">· optional</span></label>
-                    <div className={fieldCls()}><input type="url" value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://" className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
-                  </div>
-                  {isBetting && (
-                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/[.07] p-3.5 flex flex-col gap-3">
-                      <p className="m-0 text-[13px] text-[var(--text)]">Betting and gaming advertisers must provide a valid licence. You can start advertising once an admin has verified it.</p>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Licence number</label>
-                        <div className={fieldCls(errs.licenseNo)}><input value={licenseNo} onChange={e => setLicenseNo(e.target.value)} className="w-full h-12 bg-transparent border-none outline-none text-[15px] text-[var(--text)] px-4 font-sans" /></div>
-                        {errs.licenseNo && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseNo}</p>}
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[var(--muted)] tracking-[.05em] uppercase mb-2">Copy of your licence (PDF, JPG or PNG, up to 10 MB)</label>
-                        <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setLicenseFile(e.target.files?.[0] ?? null)} className="text-[13px] text-[var(--text)]" />
-                        {errs.licenseFile && <p className="mt-1.5 text-xs text-[var(--red)]">{errs.licenseFile}</p>}
-                      </div>
-                    </div>
-                  )}
                   <div>
                     <label className="flex items-start gap-3 cursor-pointer">
                       <input type="checkbox" checked={policyOk} onChange={e => setPolicyOk(e.target.checked)} className="mt-1 w-5 h-5 accent-[var(--green)]" />
@@ -407,24 +415,34 @@ export default function RegisterPage() {
                     </label>
                     {errs.policy && <p className="mt-1.5 ml-8 text-xs text-[var(--red)]">{errs.policy}</p>}
                   </div>
+                  </div>
                   <button type="button" onClick={() => { setStep(1); setErrs({}); }} className="self-start bg-transparent border-none text-[13px] text-[var(--green)] cursor-pointer underline p-0">← Back to account details</button>
-                </div>
+                </>
               )}
 
               {/* Terms */}
-              <div>
+              <div className="self-center">
                 <label className="flex items-start gap-3 cursor-pointer">
                   <button type="button" onClick={() => setAgreed(p => !p)}
                     className={`w-5 h-5 mt-px rounded-[5px] shrink-0 flex items-center justify-center border cursor-pointer transition-all duration-[180ms] font-sans ${agreed ? 'border-[var(--green)] bg-[var(--green)]' : 'border-[var(--border)] bg-[var(--field-bg)]'}`}>
                     {agreed && <Icon name="check" size={11} className="text-white" />}
                   </button>
                   <span className="text-[13px] text-[var(--muted)] leading-[1.55]">
-                    I agree to the{' '}
-                    <Link href="/terms" className="text-[var(--green)] no-underline font-medium">Terms of Service</Link>
-                    {' '}and understand DimbaCast is used for live sports production workflows.
+                    I have read and agree to the{' '}
+                    <Link href="/terms" target="_blank" className="text-[var(--green)] no-underline font-medium">Terms of Service</Link>
+                    {' '}and the{' '}
+                    <Link href="/privacy" target="_blank" className="text-[var(--green)] no-underline font-medium">Privacy Policy</Link>,
+                    and I consent to DimbaCast processing my personal data as they describe.
                   </span>
                 </label>
                 {errs.agreed && <p className="mt-1.5 ml-8 text-xs text-[var(--red)]">{errs.agreed}</p>}
+                <label className="mt-2.5 flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" checked={marketing} onChange={e => setMarketing(e.target.checked)}
+                    className="w-5 h-5 mt-px shrink-0 accent-[var(--green)] cursor-pointer" />
+                  <span className="text-[13px] text-[var(--muted)] leading-[1.55]">
+                    Optional: send me product news and offers by email. You can change this any time in Settings.
+                  </span>
+                </label>
               </div>
 
               {/* Submit */}
@@ -452,59 +470,8 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        {/* Right panel — desktop */}
-        <div className="reg-right-panel hidden flex-1 relative overflow-hidden flex-col justify-between p-12 bg-[var(--bg2)]">
-          <div className="absolute inset-0 pointer-events-none [background-image:linear-gradient(var(--border)_1px,transparent_1px),linear-gradient(90deg,var(--border)_1px,transparent_1px)] [background-size:54px_54px]" />
-          <div className="absolute pointer-events-none w-[500px] h-[500px] -left-[80px] -top-[100px] rounded-full bg-[radial-gradient(circle,rgba(10,143,82,.17),transparent_58%)]" />
-
-          <div className="relative z-10 inline-flex items-center gap-2 rounded-full w-max px-4 py-[7px] border border-green-500/25 bg-green-500/[.07]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--green)] animate-[pulse-dot_1.4s_ease-in-out_infinite]" />
-            <span className="text-[11px] font-bold text-[var(--green)] tracking-[.07em] uppercase">New workspace</span>
-          </div>
-
-          <div className="relative z-10">
-            <h2 className="font-semibold leading-[.9] tracking-[-0.04em] text-[var(--text)] mb-5" style={{ fontSize: 'clamp(42px,5vw,70px)' }}>
-              Your club,<br />
-              <span className="bg-gradient-to-r from-green-500 to-blue-400 bg-clip-text text-transparent">broadcast-ready.</span>
-            </h2>
-            <p className="text-[15px] text-[var(--muted)] leading-[1.65] max-w-[420px]">
-              Two roles, one platform. Broadcasters run matches and streams. Advertisers run campaigns and track ROI.
-            </p>
-          </div>
-
-          <div className="relative z-10 flex flex-col gap-2.5">
-            {ROLES_OPTIONS.map(r => (
-              <div key={r.key} className={`flex items-center gap-3 px-4 py-3 rounded-2xl border transition-all duration-200 ${role === r.key ? 'border-green-500/40 bg-green-500/[.07]' : 'border-[var(--border)] bg-[var(--surface)]'}`}>
-                <div className={`w-9 h-9 rounded-[10px] grid place-items-center shrink-0 ${role === r.key ? 'bg-green-500/[.2] text-[var(--green)]' : 'bg-[var(--surface2)] text-[var(--faint)]'}`}>
-                  <Icon name={r.icon} size={16} />
-                </div>
-                <div>
-                  <div className="text-[13px] font-semibold text-[var(--text)]">{r.label}</div>
-                  <div className="text-[11px] text-[var(--muted)] mt-0.5">{r.desc}</div>
-                </div>
-                {role === r.key && <span className="ml-auto text-[var(--green)]"><Icon name="check" size={14} /></span>}
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
 
-      <style>{`
-        @media(max-width:1023px){
-          .reg-mobile-bar{display:flex!important}
-          .reg-form-pane{max-width:100%!important;border-right:none!important}
-          .reg-logo-desktop{display:none!important}
-          .reg-logo-mobile-gap{display:block!important}
-          .reg-right-panel{display:none!important}
-          .reg-two-col{grid-template-columns:1fr!important}
-        }
-        @media(min-width:1024px){
-          .reg-mobile-bar{display:none!important}
-          .reg-logo-desktop{display:inline-flex!important}
-          .reg-logo-mobile-gap{display:none!important}
-          .reg-right-panel{display:flex!important}
-        }
-      `}</style>
     </div>
   );
 }

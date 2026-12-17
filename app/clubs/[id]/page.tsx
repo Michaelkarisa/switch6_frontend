@@ -53,6 +53,7 @@ export default function ClubView() {
   };
 
   const club = data?.club;
+  const canEdit = club?.can_edit !== false;   // false = a broadcaster the owner has not allowed to edit: view only
   const perf = data?.performance;
   const upcoming = data ? Math.max(0, data.matches_total - (perf?.played ?? 0)) : 0;
 
@@ -74,15 +75,24 @@ export default function ClubView() {
             <PageHeader backHref="/clubs/manage"
               subtitle={[club.city, club.stadium].filter(Boolean).join(' · ')}>
               {/* Primary action first on phones (thumb reach / visual order), rightmost on desktop. */}
-              <Btn className={`${btn} order-1 flex-1 sm:flex-none sm:order-3`} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'player' })}>Add player</Btn>
-              <Btn variant="outline" className={`${btn} order-2 flex-1 sm:flex-none sm:order-2`} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'manager' })}>Add manager</Btn>
-              {data.club.can_edit !== false && (
-                <Btn variant="outline" className={`${btn} order-2 flex-1 sm:flex-none sm:order-1`} icon={<Icon name="edit" size={14} />} onClick={() => setEditing(true)}>Edit club</Btn>
+              {canEdit && (
+                <>
+                  <Btn className={`${btn} order-1 flex-1 sm:flex-none sm:order-3`} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'player' })}>Add player</Btn>
+                  <Btn variant="outline" className={`${btn} order-2 flex-1 sm:flex-none sm:order-2`} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'manager' })}>Add manager</Btn>
+                  <Btn variant="outline" className={`${btn} order-2 flex-1 sm:flex-none sm:order-1`} icon={<Icon name="edit" size={14} />} onClick={() => setEditing(true)}>Edit club</Btn>
+                </>
               )}
               <Btn variant="ghost" className={`${btn} order-3 sm:order-1 !w-11 sm:!w-auto !px-0 sm:!px-3.5`} loading={refreshing} icon={<Icon name="refresh" size={14} />} onClick={refresh}>
                 <span className="sr-only sm:not-sr-only">Refresh</span>
               </Btn>
             </PageHeader>
+
+            {!canEdit && (
+              <div role="note" className="flex items-start gap-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface2)] px-3.5 py-3 text-[13px] text-[color:var(--muted)]">
+                <Icon name="eye" size={16} className="mt-px shrink-0" />
+                <span><strong className="font-semibold text-[color:var(--text)]">View only.</strong> The owner of this club has not allowed you to edit it, so you can see its details but not change them.</span>
+              </div>
+            )}
 
             {/* Five tiles, grouped: squad · matches · results · goals · form */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -106,7 +116,7 @@ export default function ClubView() {
                 {data.players.length === 0 ? (
                   <div className="p-4 flex flex-col items-start gap-2 text-[13px] text-[color:var(--muted)]">
                     No players yet.
-                    <Btn variant="outline" className={btn} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'player' })}>Add the first player</Btn>
+                    {canEdit && <Btn variant="outline" className={btn} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'player' })}>Add the first player</Btn>}
                   </div>
                 ) : pagedPlayers.rows.map(p => (
                   <div key={p.id} className="flex items-center gap-3 px-4 py-2.5 border-b last:border-b-0 border-[color:var(--border)]">
@@ -129,7 +139,7 @@ export default function ClubView() {
                 {data.managers.length === 0 ? (
                   <div className="p-4 flex flex-col items-start gap-2 text-[13px] text-[color:var(--muted)]">
                     No managers yet.
-                    <Btn variant="outline" className={btn} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'manager' })}>Add the first manager</Btn>
+                    {canEdit && <Btn variant="outline" className={btn} icon={<Icon name="add-circle" size={14} />} onClick={() => setAdding({ role: 'manager' })}>Add the first manager</Btn>}
                   </div>
                 ) : data.managers.map(m => (
                   <div key={m.id} className="flex items-center gap-3 px-4 py-2.5 border-b last:border-b-0 border-[color:var(--border)]">
@@ -152,7 +162,7 @@ export default function ClubView() {
         )}
       </div>
 
-      {editing && club && (
+      {canEdit && editing && club && (
         <EditModal
           title="Edit club"
           fields={CLUB_FIELDS}
@@ -164,7 +174,7 @@ export default function ClubView() {
           }} />
       )}
 
-      {adding && club && (
+      {canEdit && adding && club && (
         <AddMemberModal clubName={club.name} initialRole={adding.role} error={adding.error}
           draftKey={draftKeys.member(id)} onAdd={handleAdd} onClose={() => setAdding(null)} />
       )}

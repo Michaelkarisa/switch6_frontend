@@ -114,7 +114,7 @@ export default function AdminAdvertisementsPage() {
             <table data-keep="3" className="w-full text-[13px]">
               <thead>
                 <tr className="border-b border-[color:var(--border)]">
-                  {['Title','Type','Status','Period','End date','Events','Actions'].map(h => (
+                  {['Title','Type','Status','Period','End date','Plays','Actions'].map(h => (
                     <th key={h} className="text-left px-4 py-3 text-[11px] font-semibold uppercase tracking-[.05em] text-[color:var(--muted)]">{h}</th>
                   ))}
                 </tr>
@@ -146,7 +146,7 @@ export default function AdminAdvertisementsPage() {
                     </td>
                     <td className="px-4 py-3 text-[color:var(--muted)]">{ad.period ?? '—'}</td>
                     <td className="px-4 py-3 text-[color:var(--muted)]">{ad.end_date ? new Date(ad.end_date).toLocaleDateString() : '—'}</td>
-                    <td className="px-4 py-3 text-[color:var(--text2)]">{ad.events_count ?? '—'}</td>
+                    <td className="px-4 py-3 text-[color:var(--text2)]">{ad.plays_count ?? '—'}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
                         {tab === 'trash' ? (
@@ -247,11 +247,13 @@ export default function AdminAdvertisementsPage() {
               </div>
               <div className="flex flex-col gap-1">
                 {[
-                  { label: 'Impressions',   value: analytics.data.impressions ?? 0 },
-                  { label: 'Plays',         value: analytics.data.plays ?? 0 },
-                  { label: 'Completions',   value: analytics.data.completed ?? 0 },
-                  { label: 'Avg viewers',   value: analytics.data.avg_views ?? '—' },
-                  { label: 'Total play time', value: analytics.data.total_play_time ? `${analytics.data.total_play_time}s` : '—' },
+                  { label: 'Times played',  value: analytics.data.plays ?? 0 },
+                  { label: 'Matches',       value: analytics.data.matches ?? 0 },
+                  // Audience while the ad played, per platform (average / largest). Never added together.
+                  ...Object.entries(analytics.data.audience_by_platform ?? {}).map(([platform, v]) => ({
+                    label: `${platform} audience (avg / largest)`,
+                    value: `${v.avg_concurrent.toLocaleString()} / ${v.peak_concurrent.toLocaleString()}`,
+                  })),
                 ].map(({ label, value }) => (
                   <div key={label} className="flex items-center justify-between py-2 border-b border-[color:var(--border)] last:border-0">
                     <span className="text-[13px] text-[color:var(--muted)]">{label}</span>

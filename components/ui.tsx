@@ -271,6 +271,7 @@ const ADMIN_NAV_ALL: (NavItem & { scope?: 'finance' | 'content' | 'super' })[] =
   { icon: 'management',    label: 'Advertiser vetting', href: '/admin/advertisers',    scope: 'finance' },
   { icon: 'payment',       label: 'Plans & billing',    href: '/admin/plans',          scope: 'finance' },
   { icon: 'transfer',      label: 'Payments',           href: '/admin/payments',       scope: 'finance' },
+  { icon: 'payment',       label: 'Payouts',            href: '/admin/payouts',        scope: 'finance' },
   { icon: 'advertisement', label: 'Advertisements',     href: '/admin/advertisements', scope: 'finance' },
   { icon: 'chart',         label: 'Bids & refunds',     href: '/admin/bids',           scope: 'finance' },
   { icon: 'revoke',        label: 'Restrictions',       href: '/admin/restrictions',   scope: 'finance' },
@@ -469,6 +470,7 @@ const NCFG: Record<AppNotification['type'], { color: string; bg: string; border:
 };
 
 export const NotificationBell = memo(function NotificationBell() {
+  const router = useRouter();
   const [ns, setNs]     = useState<NotificationState>(getNotificationState());
   const [open, setOpen]   = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -487,6 +489,11 @@ export const NotificationBell = memo(function NotificationBell() {
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
   const unread = ns.unread;
+  // Tapping marks it read; if it points at something, go there and close the list.
+  const open_ = (n: AppNotification) => {
+    void markRead(n.id);
+    if (n.href) { setOpen(false); router.push(n.href); }
+  };
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -540,8 +547,11 @@ export const NotificationBell = memo(function NotificationBell() {
               return (
                 <div
                   key={n.id}
-                  onClick={() => markRead(n.id)}
-                  className="flex gap-3 px-4 py-3 cursor-pointer transition-colors hover:bg-[color:var(--hover-glow)]"
+                  role={n.href ? 'link' : undefined}
+                  tabIndex={n.href ? 0 : undefined}
+                  onClick={() => open_(n)}
+                  onKeyDown={n.href ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open_(n); } } : undefined}
+                  className={`flex gap-3 px-4 py-3 transition-colors hover:bg-[color:var(--hover-glow)] ${n.href ? 'cursor-pointer' : 'cursor-default'}`}
                   style={{ background: n.read ? 'transparent' : `${c.color}06`, borderBottom: i < notes.length - 1 ? '1px solid var(--border)' : 'none' }}
                 >
                   <div
@@ -562,6 +572,7 @@ export const NotificationBell = memo(function NotificationBell() {
                     <div className="text-xs leading-relaxed text-[color:var(--muted)]">{n.message}</div>
                     <div className="text-[11px] mt-0.5 text-[color:var(--faint)]">{timeAgo(n.timestamp)}</div>
                   </div>
+                  {n.href && <ChevronRight size={14} className="self-center shrink-0 text-[color:var(--faint)]" />}
                 </div>
               );
             })}
@@ -590,7 +601,7 @@ export const TopBar = memo(function TopBar({ userName, isDark, isNight = false, 
   const initial = userName?.[0]?.toUpperCase() || 'G';
   const [refreshing, setRefreshing] = useState(false);
   return (
-    <div className="flex items-center gap-2 sm:gap-3 sticky top-0 z-40 shrink-0 backdrop-blur-lg h-[60px] px-3 sm:px-5 bg-[color:var(--topbar-bg)] border-b border-[color:var(--border)] text-[color:var(--text)]">
+    <div className="no-print flex items-center gap-2 sm:gap-3 sticky top-0 z-40 shrink-0 backdrop-blur-lg h-[60px] px-3 sm:px-5 bg-[color:var(--topbar-bg)] border-b border-[color:var(--border)] text-[color:var(--text)]">
       {onMenuToggle && (
         <button
           onClick={onMenuToggle}
@@ -1049,7 +1060,8 @@ const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : use
 const FrameContext = createContext<{ setMeta: (m: FrameMeta) => void } | null>(null);
 
 /** Pages without the app chrome: the welcome page and sign-in / sign-up. */
-const NO_CHROME = new Set(['/', '/login', '/register']);
+// Pages that stand alone, with no sidebar or top bar (sign-in flow and the landing page).
+const NO_CHROME = new Set(['/', '/login', '/register', '/verify-email']);
 
 /** The scrolling content area. Keyed by pathname, so each page gets its own and scroll memory works per page. */
 function ScrollMain({ pathname, showBack, children }: { pathname: string; showBack: boolean; children: React.ReactNode }) {
@@ -1057,7 +1069,7 @@ function ScrollMain({ pathname, showBack, children }: { pathname: string; showBa
   return (
     <main ref={mainRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain w-full" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {showBack && (
-        <div className="fluid-pad" style={{ paddingTop: 12, paddingBottom: 0 }}>
+        <div className="fluid-pad no-print" style={{ paddingTop: 12, paddingBottom: 0 }}>
           <BackButton fallback={backFallback(pathname)} />
         </div>
       )}
@@ -1152,7 +1164,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   }, []);
   const ctx = useMemo(() => ({ setMeta }), [setMeta]);
 
-  if (NO_CHROME.has(pathname)) return <>{children}</>;
+  if (NO_CHROME.has(pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname)) return <>{children}</>;
   return (
     <FrameContext.Provider value={ctx}>
       <Chrome title={meta.title} back={meta.back}>{children}</Chrome>

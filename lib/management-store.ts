@@ -4,6 +4,7 @@ import { createStore } from './store';
 import { toast } from './toast';
 import { clearAllDrafts } from './drafts';
 import { onReset } from './cache-registry';
+import { invalidateQueries } from './query';
 
 /** Every mutation resolves (never rejects) so callers can reopen their modal on failure. */
 export type Result = { ok: true } | { ok: false; message: string };
@@ -251,6 +252,8 @@ export async function addMember(clubId: string, role: 'player' | 'manager', payl
         clubOverviews: { ...s.clubOverviews, [clubId]: { ...o, [listKey]: (o[listKey] as any[]).map(m => (m.id === tempId ? { ...m, ...saved } : m)) } },
       };
     });
+    // The lineup editor reads the club's players from this cache: it must see the new player straight away.
+    if (role === 'player') invalidateQueries('club-players');
     toast.success(role === 'player' ? 'Player added' : 'Manager added');
     return OK;
   } catch (e) {

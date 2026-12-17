@@ -19,3 +19,4 @@ export * from './revenue';
 export * from './reports';
 export * from './advertiser';
 export * from './user';
+export * from './privacy';

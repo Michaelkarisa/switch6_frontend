@@ -69,7 +69,7 @@ export default function LeagueCampaigns() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <Stat label="Impressions" value={s.impressions.toLocaleString()} />
+                      <Stat label="Times played" value={s.plays.toLocaleString()} />
                       <Stat label="Audience reached" value={s.views.toLocaleString()} />
                       <Stat label="Matches reached" value={`${s.matches_reached}`} sub={`of ${s.matches_total}`} />
                       <Stat label="Invested" value={fmtMoney(s.spend)} />

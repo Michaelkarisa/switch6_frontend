@@ -220,10 +220,10 @@ export default function MatchAnalyticsPage() {
   const eng = (ap && data?.engagement?.[ap]) || [];
   const peaks = (ap && data?.peak_minutes?.[ap]) || [];
 
-  // One row per match minute: a value per platform, plus ad impressions at that minute.
+  // One row per match minute: a value per platform, plus ad plays at that minute.
   const combinedTimeline = useMemo(() => {
     if (!data) return [];
-    const adMap = new Map(data.ad_timeline.map(r => [r.minute, r.impressions]));
+    const adMap = new Map(data.ad_timeline.map(r => [r.minute, r.plays]));
     const rows = new Map<number, Record<string, number>>();
     for (const [plat, pts] of Object.entries(data.timeline ?? {})) {
       for (const pt of pts) {
@@ -234,7 +234,7 @@ export default function MatchAnalyticsPage() {
     }
     return [...rows.values()]
       .sort((x, y) => x.minute - y.minute)
-      .map(r => ({ ...r, ad_impressions: adMap.get(r.minute) ?? 0 }));
+      .map(r => ({ ...r, ad_plays: adMap.get(r.minute) ?? 0 }));
   }, [data]);
 
   // Device pie data
@@ -252,22 +252,12 @@ export default function MatchAnalyticsPage() {
 
   const platformPie = useMemo(() =>
     Object.entries(ads?.by_platform ?? {})
-      .filter(([, v]) => v > 0)
-      .map(([name, value]) => ({ name, value: value as number })),
+      .filter(([, v]) => v.reach > 0)
+      .map(([name, v]) => ({ name, value: v.reach })),
   [ads]);
 
-  // Period breakdown (impressions only)
-  const periodData = useMemo(() => {
-    const raw = ads?.by_period ?? [];
-    const buckets: Record<string, { period: string; impressions: number; plays: number; completions: number }> = {};
-    raw.forEach(r => {
-      if (!buckets[r.period]) buckets[r.period] = { period: r.period, impressions: 0, plays: 0, completions: 0 };
-      if (r.event_type === 'injected')  buckets[r.period].impressions += r.count;
-      if (r.event_type === 'played')    buckets[r.period].plays       += r.count;
-      if (r.event_type === 'completed') buckets[r.period].completions += r.count;
-    });
-    return Object.values(buckets);
-  }, [ads]);
+  // Plays by match period
+  const periodData = useMemo(() => ads?.by_period ?? [], [ads]);
 
   const isLive = data?.overview.status === 'live';
 
@@ -370,10 +360,11 @@ export default function MatchAnalyticsPage() {
 
             {/* ── KPI row 2: ads ──────────────────────────────────── */}
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <KpiCard label="Ad impressions"   value={fmt(ads!.impressions)}            icon={<Tv size={14}/>}           color={PURPLE} sub={`${fmt(ads!.plays)} played`} />
-              <KpiCard label="Ad plays"         value={fmt(ads!.plays)}                  icon={<Play size={14}/>}         color={TEAL}   sub={`${fmt(ads!.completed)} completed`} />
-              <KpiCard label="Completion rate"  value={`${ads!.completion_rate_pct}%`}   icon={<CheckCircle2 size={14}/>} color={GREEN}  sub={`${ads!.play_rate_pct}% play rate`} />
-              <KpiCard label="Total watch time" value={fmtTime(ads!.total_play_time_secs)} icon={<Clock size={14}/>}     color={GOLD}   sub="ads watched" />
+              <KpiCard label="Ad plays" value={fmt(ads!.plays)} icon={<Play size={14}/>} color={TEAL} sub="ads are part of the stream" />
+              {Object.entries(ads!.by_platform).map(([name, v]) => (
+                <KpiCard key={name} label={`${name} audience during ads`} value={fmt(v.avg_concurrent)} icon={<Tv size={14}/>} color={platColor(name)}
+                  sub={`average watching · ${fmt(v.peak_concurrent)} at most`} />
+              ))}
             </div>
 
             {/* ── Viewer timeline with ad events overlay ──────────── */}
@@ -395,7 +386,7 @@ export default function MatchAnalyticsPage() {
                     ))}
                     <div className="flex items-center gap-1.5">
                       <div className="w-3 h-2 rounded" style={{ background: GOLD + '80' }} />
-                      Ad impressions
+                      Ad plays
                     </div>
                   </div>
                 </div>
@@ -418,7 +409,7 @@ export default function MatchAnalyticsPage() {
                       <Line key={name} yAxisId="viewers" type="monotone" dataKey={name} name={name}
                         stroke={platColor(name)} strokeWidth={2} dot={false} connectNulls />
                     ))}
-                    <Bar yAxisId="ads" dataKey="ad_impressions" name="Ad impressions"
+                    <Bar yAxisId="ads" dataKey="ad_plays" name="Ad plays"
                       fill={GOLD} fillOpacity={0.7} radius={[2,2,0,0]} />
                   </ComposedChart>
                 </ResponsiveContainer>
@@ -506,7 +497,7 @@ export default function MatchAnalyticsPage() {
             {/* ── Ad period breakdown ──────────────────────────────── */}
             {periodData.length > 0 && (
               <div className="broadcast-card rounded-lg p-4">
-                <SectionTitle>Ad performance by match period</SectionTitle>
+                <SectionTitle>Ad plays by match period</SectionTitle>
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={periodData} margin={{ top:4, right:4, bottom:0, left:0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,.06)" />
@@ -515,9 +506,7 @@ export default function MatchAnalyticsPage() {
                     <Tooltip content={<ChartTooltip />} />
                     <Legend iconType="circle" iconSize={8}
                       formatter={(v) => <span className="text-[11px] text-[color:var(--muted)] capitalize">{v}</span>} />
-                    <Bar dataKey="impressions" name="Impressions" fill={BLUE}   radius={[3,3,0,0]} />
-                    <Bar dataKey="plays"       name="Plays"       fill={GREEN}  radius={[3,3,0,0]} />
-                    <Bar dataKey="completions" name="Completions" fill={GOLD}   radius={[3,3,0,0]} />
+                    <Bar dataKey="count" name="Plays" fill={GREEN} radius={[3,3,0,0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -527,30 +516,7 @@ export default function MatchAnalyticsPage() {
             <div className="grid gap-4 md:grid-cols-3">
               <PieCard title="Device types"    data={devicePie}   />
               <PieCard title="Browsers"        data={browserPie}  />
-              <PieCard title="Streaming platform" data={platformPie} />
-            </div>
-
-            {/* ── Ad funnel summary card ───────────────────────────── */}
-            <div className="broadcast-card rounded-lg p-4">
-              <SectionTitle>Ad engagement funnel</SectionTitle>
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-                {[
-                  { label: 'Impressions',      value: ads!.impressions, color: BLUE   },
-                  { label: 'Plays',            value: ads!.plays,       color: GREEN  },
-                  { label: 'Completions',      value: ads!.completed,   color: GOLD   },
-                  { label: 'Play rate',        value: `${ads!.play_rate_pct}%`,        color: TEAL,   raw: true },
-                  { label: 'Completion rate',  value: `${ads!.completion_rate_pct}%`,  color: PURPLE, raw: true },
-                  { label: 'Watch time',       value: fmtTime(ads!.total_play_time_secs), color: RED, raw: true },
-                ].map(({ label, value, color, raw }) => (
-                  <div key={label} className="flex flex-col items-center gap-1 py-3 rounded-xl bg-[color:var(--surface2)]">
-                    <div className="text-[18px] font-bold leading-none"
-                      style={{ color }}>
-                      {raw ? value : fmt(value as number)}
-                    </div>
-                    <div className="text-[10px] font-medium text-[color:var(--muted)] text-center leading-tight">{label}</div>
-                  </div>
-                ))}
-              </div>
+              <PieCard title="Ad audience by platform" data={platformPie} />
             </div>
 
           </>

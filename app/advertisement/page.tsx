@@ -176,7 +176,7 @@ export default function MyAds() {
                       <div className="text-[12px] text-[color:var(--muted)] tabular-nums">
                         {isBanner
                           ? 'Shown to your audience on your live matches'
-                          : `${(ad.impressions_count ?? 0).toLocaleString()} impressions${ad.price ? ` · KES ${Number(ad.price).toLocaleString()}` : ''}`}
+                          : `${(ad.plays_count ?? 0).toLocaleString()} ${(ad.plays_count ?? 0) === 1 ? 'play' : 'plays'}${ad.price ? ` · KES ${Number(ad.price).toLocaleString()}` : ''}`}
                       </div>
                     </div>
                   </TileBody>

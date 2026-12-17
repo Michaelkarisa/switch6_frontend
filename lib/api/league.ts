@@ -89,7 +89,7 @@ export interface LeagueSponsorship {
   }[];
   summary: {
     league_sponsorship_total: number; active_sponsors: number; open_bids: number;
-    match_bids_total: number; ad_impressions: number; ads_running: number;
+    match_bids_total: number; ad_plays: number; ads_running: number;
   };
 }
 
@@ -175,7 +175,7 @@ export async function createLeagueBidCampaign(payload: {
 // Not general campaigns. A league campaign belongs to specific leagues and runs through each league's
 // whole season, so the numbers are framed around the season (progress, matches reached, what each slot delivered).
 // ─────────────────────────────────────────────────────────────────────────────
-export interface LeagueCampaignStats { impressions: number; plays: number; completions: number; views: number }
+export interface LeagueCampaignStats { plays: number; views: number }
 
 export interface LeagueCampaignHeader {
   id: string; title: string;
@@ -188,7 +188,7 @@ export interface LeagueCampaignHeader {
 export interface LeagueCampaignSummary extends LeagueCampaignStats {
   spend: number; matches_reached: number; matches_total: number; matches_played: number;
   /** % of the league's matches already played */
-  season_progress: number; completion_rate: number; avg_views_per_match: number; cost_per_1000_views: number;
+  season_progress: number; avg_views_per_match: number; cost_per_1000_views: number;
 }
 
 export interface LeagueCampaignCard { campaign: LeagueCampaignHeader; summary: LeagueCampaignSummary }
@@ -206,8 +206,8 @@ export interface LeagueCampaignAnalytics {
   campaign: LeagueCampaignHeader; summary: LeagueCampaignSummary;
   leagues: LeagueCampaignLeagueRow[];
   by_period:   (LeagueCampaignStats & { period: BidPeriod })[];
-  by_platform: { platform: string; impressions: number; views: number }[];
-  timeline:    { week: string; impressions: number; views: number }[];
+  by_platform: { platform: string; plays: number; views: number }[];
+  timeline:    { week: string; plays: number; views: number }[];
   matches: (LeagueCampaignStats & { match_id: string; home: string; away: string; date: string | null; status: string })[];
 }
 

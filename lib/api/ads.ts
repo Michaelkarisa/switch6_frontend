@@ -23,7 +23,6 @@ export interface AdvertisementData {
   target_tags:   string[] | null;
   user_id?:      string;
   alt_text?:     string | null;
-  events_count?: number;
   created_at?:   string;
   deleted_at?:   string | null;  // soft-delete timestamp
   payment_id?:   string | null;
@@ -35,41 +34,31 @@ export interface AdvertisementData {
   /** Slots a slot-bought general campaign plays in, and how many matches it is shown in. */
   periods?:      BidPeriod[] | null;
   match_count?:  number | null;
-  impressions_count?:     number;
+  plays_count?:           number;
   matches_served_count?:  number;
   payment?:      { id: string; status: string } | null;
 }
 
 /** AdvertisementAnalyticsService::summary() */
 export interface AdAnalyticsData {
-  impressions:   number;    // event_type = 'injected'
-  plays:         number;    // event_type = 'played'
-  completed:     number;    // event_type = 'completed'
-  // admin analytics returns richer shape:
+  plays:              number;    // stream events of type 'ad': an ad is played or it is not
+  matches?:           number;
+  // admin analytics (AdminAdvertisementService::analytics)
   advertisement_id?:  string;
   title?:             string;
-  total_events?:      number;
-  total_play_time?:   number;
-  avg_views?:       number;
   by_period?:         Record<string, number>;
-  by_platform?:       Record<string, number>;
+  audience_by_platform?: Record<string, { plays: number; avg_concurrent: number; peak_concurrent: number; reach: number }>;
 }
 
 /** Enriched per-ad analytics from AdvertisementAnalyticsService::summary() */
 export interface RichAdAnalyticsData {
-  impressions:          number;
-  plays:                number;
-  completed:            number;
-  play_rate_pct:        number;
-  completion_rate_pct:  number;
-  total_play_time:      number;
-  avg_play_time:        number;
-  avg_viewers:          number;
-  peak_viewers:         number;
-  by_period:            Record<string, number>;
-  by_platform:          Record<string, number>;
-  impressions_per_day:  { date: string; count: number }[];
-  by_match:             Record<string, number>;
+  plays:                  number;
+  matches:                number;
+  by_period:              Record<string, number>;
+  plays_per_day:          { date: string; count: number }[];
+  by_match:               Record<string, number>;
+  audience_by_platform:   Record<string, { plays: number; avg_concurrent: number; peak_concurrent: number }>;
+  plays_without_audience: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -78,7 +67,7 @@ export interface RichAdAnalyticsData {
 // POST /ads → data = AdvertisementData, meta.advertisement_id
 // GET /ads/{id} → data = AdvertisementData
 // DELETE /ads/{id} → data = null
-// GET /ads/{id}/analytics → data = AdAnalyticsData (impressions/plays/completed)
+// GET /ads/{id}/analytics → data = AdAnalyticsData (plays)
 // GET /ads/select → data = AdvertisementData | null
 // ─────────────────────────────────────────────────────────────────────────────
 export async function getAdvertisements(): Promise<AdvertisementData[]> {
@@ -148,7 +137,7 @@ export async function setAdStatus(id: string, status: 'active' | 'paused'): Prom
 
 export async function getAdvertisementAnalytics(id: string): Promise<AdAnalyticsData> {
   // Route: GET /v1/ads/{advertisement}/analytics → AdvertisementAnalyticsController::show()
-  // Returns: { impressions, plays, completed }
+  // Returns: { plays, matches, ... }
   const { data } = await apiFetch<AdAnalyticsData>(`/ads/${id}/analytics`, {}, true);
   return data;
 }
@@ -192,9 +181,9 @@ export async function createBanner(form: FormData): Promise<AdvertisementData> {
 // ─────────────────────────────────────────────────────────────────────────────
 export type AdFormat = 'video' | 'image' | 'banner';
 
-export const AD_FORMATS: Record<AdFormat, { label: string; hint: string; ratio: number; tolerance: number; minHeight: number; maxHeight?: number; ideal: string }> = {
+export const AD_FORMATS: Record<AdFormat, { label: string; hint: string; ratio: number; tolerance: number; minHeight: number; minWidth?: number; maxWidth?: number; maxHeight?: number; ideal: string }> = {
   // Video is full screen and may be anywhere from 720p to 1080p; it is not tied to exactly 1080.
-  video:  { label: 'Video',      hint: 'Full screen · 720p to 1080p (16:9)',     ratio: 16 / 9,     tolerance: 0.06, minHeight: 720, maxHeight: 1080, ideal: '1280×720 up to 1920×1080' },
+  video:  { label: 'Video',      hint: 'Full screen · 720p to 1080p (16:9)',     ratio: 16 / 9,     tolerance: 0.06, minHeight: 720, maxHeight: 1088, minWidth: 1280, maxWidth: 1920, ideal: '1280×720 up to 1920×1080' },
   image:  { label: 'Side image', hint: 'Takes 1/3 of the screen · 427×720 min', ratio: 427 / 720,  tolerance: 0.06, minHeight: 720, ideal: '427×720 (640×1080 for 1080p)' },
   banner: { label: 'Banner',     hint: '4:3 card · 800×600',                    ratio: 4 / 3,      tolerance: 0.05, minHeight: 300, ideal: '800×600' },
 };
@@ -204,6 +193,8 @@ export function checkAdDimensions(format: AdFormat, width: number, height: numbe
   const r = AD_FORMATS[format];
   if (r.maxHeight && height > r.maxHeight) return `${r.label} ads can be at most ${r.maxHeight}px tall (this one is ${height}px). Accepted: ${r.ideal}.`;
   if (height < r.minHeight) return `${r.label} ads must be at least ${r.minHeight}px tall (this one is ${height}px). Ideal: ${r.ideal}.`;
+  // Video: anything inside the 720p to 1080p (1088p) range is accepted.
+  if (format === 'video') return width < 1280 || width > 1920 ? `Video ads must be 1280 to 1920px wide. This file is ${width}×${height}.` : null;
   const drift = Math.abs(width / height - r.ratio) / r.ratio;
   if (drift > r.tolerance) return `${r.label} ads need a ${r.hint.split('·').pop()?.trim() ?? 'different'} shape. This file is ${width}×${height}. Ideal: ${r.ideal}.`;
   return null;

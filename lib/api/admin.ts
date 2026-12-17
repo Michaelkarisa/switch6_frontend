@@ -118,16 +118,15 @@ export interface AdminMatchAnalyticsData {
 
 /** Admin: global ad performance */
 export interface AdminAdPerformanceData {
-  funnel:               Record<string, number>;
-  by_platform:          { platform: string; event_type: string; count: number }[];
-  impressions_per_day:  { date: string; count: number }[];
-  by_period:            { period: string; count: number }[];
+  total_plays:   number;
+  plays_per_day: { date: string; count: number }[];
+  by_period:     { period: string; count: number }[];
+  /** Audience while ads played, per platform (never added together). */
+  by_platform:   { platform: string; plays: number; avg_concurrent: number; peak_concurrent: number; reach: number }[];
   top_ads: {
     id: string; title: string; file_type: string; status: string;
-    impressions_count: number; plays_count: number; completions_count: number;
+    plays_count: number; matches_count: number;
   }[];
-  avg_play_time_secs:    number;
-  total_viewer_minutes:  number;
 }
 
 /** Admin: device / user-agent analytics */

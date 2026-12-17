@@ -101,7 +101,12 @@ export async function downloadReport(type: string, params: ReportParams = {}, fo
   }
 
   const name = /filename="?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `${type}-report.${format}`;
-  const url  = URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  // A real PDF starts with "%PDF-". If the server sent anything else, say so rather than saving a file that will not open.
+  if (format === 'pdf' && !(await blob.slice(0, 5).text()).startsWith('%PDF-')) {
+    throw new Error('The server did not return a valid PDF. Try again, or export as CSV.');
+  }
+  const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

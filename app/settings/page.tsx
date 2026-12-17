@@ -6,6 +6,7 @@ import { useRoleGuard, getRoleLabel, getRoleColor } from '@/lib/auth';
 import { UserPrefs, changePassword, getUserRole, ROLES, getUserSettings, updateUserSettings, updateUserProfile, type UserSettings } from '@/lib/api';
 import { useTheme } from '@/lib/ThemeContext';
 import { PasswordInput } from '@/components/password-input';
+import { PrivacyCard, DangerZone } from '@/components/privacy-panel';
 
 type Prefs = UserSettings;
 
@@ -123,6 +124,9 @@ export default function SettingsPage() {
             <SelectField label="Theme"    value={prefs.theme}    options={['light', 'dark', 'night']} onChange={(v: string) => { select('theme', v); setMode(v as 'light' | 'dark' | 'night'); }} />
             <SelectField label="Timezone" value={prefs.timezone} options={TIMEZONES} onChange={(v: string) => select('timezone', v)} />
           </Section>
+
+          <PrivacyCard />
+
           <div className="lg:col-span-2 flex items-center gap-3 flex-wrap">
             <button onClick={handleSave} disabled={saving || loading}
               className="flex h-10 items-center gap-2 rounded-lg bg-[color:var(--green)] px-5 text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60">
@@ -137,6 +141,8 @@ export default function SettingsPage() {
             )}
           </div>
         </div>
+
+        <DangerZone />
       </div>
     </PageShell>
   );

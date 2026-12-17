@@ -130,8 +130,7 @@ export interface MatchAnalyticsData {
     home_score:      number;
     away_score:      number;
     platforms:       string[];
-    total_ad_events: number;
-    ad_impressions:  number;
+    ad_plays:        number;
   };
   /** Audience is reported per platform and never added together. */
   views: {
@@ -147,17 +146,14 @@ export interface MatchAnalyticsData {
     occurred_at:  string | null;
     platforms:    Record<string, { concurrent: number | null; total: number | null }>;
   }[];
+  /** Ads are part of the stream: an ad is played or it is not. */
   ads: {
-    impressions:           number;
-    plays:                 number;
-    completed:             number;
-    play_rate_pct:         number;
-    completion_rate_pct:   number;
-    total_play_time_secs:  number;
-    by_period:             { period: string; event_type: string; count: number }[];
-    by_platform:           Record<string, number>;
+    plays:       number;
+    by_period:   { period: string; count: number }[];
+    /** Audience while ads played, per platform (never added together). */
+    by_platform: Record<string, { plays: number; avg_concurrent: number; peak_concurrent: number; reach: number }>;
   };
-  ad_timeline:  { minute: number; impressions: number }[];
+  ad_timeline:  { minute: number; plays: number }[];
   engagement:   Record<string, { segment: string; concurrent: number }[]>;
   peak_minutes: Record<string, { minute: number; concurrent: number }[]>;
   device_split: {

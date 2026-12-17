@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/lib/ThemeContext';
 import { Toaster } from '@/components/toaster';
 import { AppFrame } from '@/components/ui';
 import { CookieConsent } from '@/components/cookie-consent';
+import { LegalUpdateNotice } from '@/components/legal-update-notice';
 
 export const metadata: Metadata = {
   title: 'DimbaCast',
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AppFrame>{children}</AppFrame>
           {/* One toaster for the whole app: optimistic updates report failures from any page. */}
           <Toaster />
+          <LegalUpdateNotice />
           <CookieConsent />
         </ThemeProvider>
       </body>

@@ -7,14 +7,20 @@ export const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:800
 // ─────────────────────────────────────────────────────────────────────────────
 export let AUTH_TOKEN: string | null = null;
 
+// `Secure` cookies are silently dropped on plain http (e.g. http://10.x.x.x:3000), so decide
+// by the page's protocol, not by NODE_ENV. A null value deletes the cookie.
+function writeCookie(name: string, value: string | null) {
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${value ?? ''}; path=/; SameSite=Lax${value ? '' : '; Max-Age=0'}${secure}`;
+}
+
 export function setAuthToken(token: string | null) {
   // A different token means a different user (login, logout, impersonation): drop every cached screen.
   const previous = AUTH_TOKEN ?? (typeof window !== 'undefined' ? localStorage.getItem('dimbacast-token') : null);
   AUTH_TOKEN = token;
   if (previous !== token) resetAllCaches();
   if (typeof window !== 'undefined') {
-     const isDev = process.env.NODE_ENV === 'development';
-      document.cookie = `dimbacast-token=${token}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
+    writeCookie('dimbacast-token', token);
     if (token) localStorage.setItem('dimbacast-token', token);
     else        localStorage.removeItem('dimbacast-token');
   }
@@ -22,8 +28,7 @@ export function setAuthToken(token: string | null) {
 
 export function setRoleCookie(role: string) {
   if (typeof window !== 'undefined') {
-    const isDev = process.env.NODE_ENV === 'development';
-    document.cookie = `dimbacast-role=${role}; path=/; SameSite=Lax${isDev ? '' : '; Secure'}`;
+    writeCookie('dimbacast-role', role);
     // ✅ Save for all roles (or remove the condition entirely)
     localStorage.setItem('dimbacast-role', role);
   }
@@ -126,6 +131,8 @@ export const UserPrefs = {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('dimbacast-user');
     setAuthToken(null);
+    writeCookie('dimbacast-role', null);
+    localStorage.removeItem('dimbacast-role');
   },
 };
 
@@ -314,13 +321,18 @@ export async function apiFetch<T = unknown>(
   console.log('URL:', url);
   console.log('Headers:', headers);
 
+  // Never print secrets (passwords, one-time codes) to the console.
+  const SECRET = /password|code|token/i;
   if (options.body instanceof FormData) {
     console.log('Body: FormData');
     for (const [key, value] of options.body.entries()) {
-      console.log(`${key}:`, value);
+      console.log(`${key}:`, SECRET.test(key) ? '[hidden]' : value);
     }
   } else {
-    console.log('Body:', body ? JSON.parse(body as string) : null);
+    const parsed = body ? JSON.parse(body as string) : null;
+    console.log('Body:', parsed && typeof parsed === 'object'
+      ? Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, SECRET.test(k) ? '[hidden]' : v]))
+      : parsed);
   }
 
   console.groupEnd();
@@ -357,7 +369,8 @@ export async function apiFetch<T = unknown>(
       response: envelope,
     });
 
-    throw new Error(msg);
+    // Callers that need more than the message (e.g. "verify your email first") read status/data off the error.
+    throw Object.assign(new Error(msg), { status: res.status, data: envelope?.data ?? null });
   }
 
   return {

@@ -1,4 +1,5 @@
 'use client';
+import { openCookieSettings } from '@/lib/consent';
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { motion, MotionConfig } from 'framer-motion';
@@ -604,6 +605,7 @@ export default function WelcomePage() {
           <span className="flex gap-4">
             <Link href="/terms" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Terms</Link>
             <Link href="/privacy" className="text-[color:var(--muted)] hover:text-[color:var(--text)]">Privacy</Link>
+            <button type="button" onClick={openCookieSettings} className="border-none bg-transparent p-0 cursor-pointer text-[12px] text-[color:var(--muted)] hover:text-[color:var(--text)]">Cookie settings</button>
           </span>
         </div>
       </footer>

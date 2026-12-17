@@ -6,7 +6,7 @@
 // are also e-mailed by the backend, so nothing depends on this loop.
 'use client';
 
-import { fetchNotifications, getAuthToken, markAllNotificationsRead, markNotificationRead, type ServerNotification } from './api';
+import { fetchNotifications, getAuthToken, hasRole, ROLES, markAllNotificationsRead, markNotificationRead, type ServerNotification } from './api';
 import { invalidateQueries, qk } from './query';
 
 export type NotificationType = 'live' | 'match' | 'alert' | 'info' | 'success';
@@ -19,6 +19,8 @@ export interface AppNotification {
   timestamp: number;
   read: boolean;
   matchId?: string;
+  /** Where tapping goes. Only set for items that point at something (a match); others just get marked read. */
+  href?: string;
 }
 
 export interface NotificationState {
@@ -56,7 +58,14 @@ function resolveType(n: ServerNotification): NotificationType {
   return 'info';
 }
 
+/** Match notifications open the matches list with that match highlighted; people who can't see matches get no link. */
+export function matchHref(matchId: string): string {
+  return `/matches?highlight=${encodeURIComponent(matchId)}`;
+}
+const canOpenMatches = () => hasRole(ROLES.BROADCASTER, ROLES.SUPERADMIN, ROLES.ADMIN, ROLES.ADMIN_CONTENT);
+
 function toApp(n: ServerNotification): AppNotification {
+  const matchId = n.match_id ?? undefined;
   return {
     id: n.id,
     type: resolveType(n),
@@ -64,7 +73,8 @@ function toApp(n: ServerNotification): AppNotification {
     message: n.message || '',
     timestamp: n.created_at ? new Date(n.created_at).getTime() : Date.now(),
     read: n.read,
-    matchId: n.match_id ?? undefined,
+    matchId,
+    href: matchId && canOpenMatches() ? matchHref(matchId) : undefined,
   };
 }
 

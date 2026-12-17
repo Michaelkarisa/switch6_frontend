@@ -2,10 +2,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { loginUser, UserPrefs, roleDashboard, setRoleCookie, isAdvertiser } from '@/lib/api';
+import { loginUser, UserPrefs, roleDashboard, setRoleCookie, setAuthToken, getAuthToken, isAdvertiser } from '@/lib/api';
 import { Radio } from 'lucide-react';
 import { Icon } from '@/components/ui';
 import { useTheme } from '@/lib/ThemeContext';
+
+/** Where to go after sign-in: the page the middleware bounced us from, if it is on this site. */
+function destination(): string {
+  const wanted = new URLSearchParams(window.location.search).get('redirect');
+  if (wanted) {
+    const url = new URL(wanted, window.location.origin);
+    if (url.origin === window.location.origin && url.pathname !== '/login' && url.pathname !== '/verify-email') return url.pathname + url.search;
+  }
+  return roleDashboard();
+}
+
+/** The middleware only sees cookies, so make sure the browser really stored it. */
+const hasTokenCookie = () => document.cookie.includes('dimbacast-token=');
 
 export default function LoginPage() {
   const router   = useRouter();
@@ -24,10 +37,19 @@ export default function LoginPage() {
 
   useEffect(() => {
     const user = UserPrefs.get();
-    // Already logged in → go to the correct dashboard for their role
-    const dest = roleDashboard();
-    console.log("dest: ",dest);
-    if (user) { router.replace(dest); return; }
+    const token = getAuthToken();
+    // Already logged in → restore the cookies, then do a full navigation so the middleware sees them
+    if (user && token) {
+      setAuthToken(token);
+      if (user.role) setRoleCookie(user.role);
+      if (hasTokenCookie()) { window.location.replace(destination()); return; }
+    }
+    // Half a session (user saved, no token) → start clean
+    else if (user) UserPrefs.clear();
+    // Signed-out visitors sent here from the verify page go straight back to it
+    const wanted = new URLSearchParams(window.location.search).get('redirect');
+    if (wanted === '/verify-email') { router.replace(wanted); return; }
+    if (new URLSearchParams(window.location.search).get('deleted') === '1') setSuccess('Your account has been deleted. Thank you for using DimbaCast.');
     const t = setTimeout(() => setReady(true), 60);
     return () => clearTimeout(t);
   }, [router]);
@@ -58,15 +80,24 @@ export default function LoginPage() {
       else           localStorage.setItem('dimbacast-remember-me', 'true');
 
       // Route each role to their purpose-specific landing page
-      const dest = roleDashboard();
+      if (!hasTokenCookie()) {
+        setError('Signed in, but this browser did not keep the session cookie. Allow cookies for this site and try again.');
+        return;
+      }
+      const dest = destination();
       const label =
         dest === '/admin'         ? 'admin panel' :
         isAdvertiser()            ? 'campaign overview' :
         'broadcast overview';
 
       setSuccess(`Authenticated. Opening ${label}…`);
-      router.push(dest);
+      window.location.assign(dest);
     } catch (e: any) {
+      // Right password, but the email was never confirmed: the server just sent a new code.
+      if (e?.data?.requires_verification) {
+        router.push(`/verify-email?email=${encodeURIComponent(e.data.email ?? email)}`);
+        return;
+      }
       setError(e.message || 'Login failed. Check your credentials.');
     } finally { setLoading(false); }
   };
@@ -195,7 +226,7 @@ export default function LoginPage() {
         </div>
 
         {/* Right panel — desktop */}
-        <div className="login-right-panel hidden flex-1 relative overflow-hidden flex-col justify-between p-12 bg-[var(--bg2)]">
+        <div className="login-right-panel hidden flex-1 relative overflow-hidden flex-col justify-center gap-8 p-12 bg-[var(--bg2)]">
           <div className="absolute inset-0 pointer-events-none [background-image:linear-gradient(var(--border)_1px,transparent_1px),linear-gradient(90deg,var(--border)_1px,transparent_1px)] [background-size:54px_54px]" />
           <div className="relative z-10 inline-flex items-center gap-2 rounded-full w-max px-4 py-[7px] border border-red-500/30 bg-red-500/[.07]">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--red)] animate-[pulse-dot_1.2s_ease-in-out_infinite]" />

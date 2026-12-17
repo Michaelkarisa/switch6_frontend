@@ -7,11 +7,25 @@ import { type MatchData } from './matches';
 // GET /revenue → data = { enabled, total_gross, total_earned, matches: MatchRevenueRow[] }
 // GET /revenue/matches/{match} → data = MatchRevenueRow[]
 // ─────────────────────────────────────────────────────────────────────────────
-export interface MatchRevenueRow {
+export type PayoutStatus = 'pending' | 'reviewing' | 'disbursed' | 'paid';
+
+export interface PayoutFields {
+  payout_status:       PayoutStatus;
+  expected_payout_at?: string | null;
+  disbursed_at?:       string | null;
+  paid_at?:            string | null;
+}
+
+export interface LeagueRevenueRow extends PayoutFields {
+  id: string; league_id: string; gross_amount: number; platform_amount: number; owner_amount: number;
+  league?: { name?: string | null };
+}
+
+export interface MatchRevenueRow extends PayoutFields {
   id:                  string;
   match_id:            string;
   broadcaster_id:      string | null;
-  period:              BidPeriod;
+  period:              BidPeriod | 'general';
   gross_amount:        number;
   broadcaster_amount:  number;
   platform_amount:     number;
@@ -32,6 +46,7 @@ export interface RevenueSummary {
   /** Not paid because the match was flagged for misconduct. */
   total_withheld?: number;
   matches:       MatchRevenueRow[];
+  leagues?:      LeagueRevenueRow[];
 }
 
 export async function getRevenueSummary(): Promise<RevenueSummary> {

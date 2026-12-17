@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { PageShell, SectionHeader, EmptyState, Icon } from '@/components/ui';
 import { useRoleGuard } from '@/lib/auth';
 import { usePaged } from '@/lib/use-paged';
+import { PayoutStatusBar } from '@/components/payout-status';
 import { PagedFooter } from '@/components/pagination';
 import {
   UserPrefs, getRevenueSummary,
@@ -16,6 +17,9 @@ const PERIOD_LABEL: Record<string, string> = {
   before_match: 'Before match',
   halftime:     'Half-time',
   fulltime:     'Full-time',
+  first_half:   'First half',
+  second_half:  'Second half',
+  general:      'General campaigns',
 };
 
 const fmtKes = (n: number) => `KES ${n.toLocaleString()}`;
@@ -55,7 +59,7 @@ export default function RevenuePage() {
         <div>
           <div className="text-[11px] font-medium uppercase tracking-[.04em] text-[color:var(--muted)]">Ad revenue share</div>
           <p className="mt-2 text-[13px] text-[color:var(--muted)]">
-            How your matches are performing in bid-slot ad revenue, and what you can expect to be paid.
+            How your matches are performing in match bid and general campaign revenue, and what you can expect to be paid.
           </p>
         </div>
 
@@ -122,6 +126,21 @@ export default function RevenuePage() {
               </div>
             </div>
 
+            {!!summary?.leagues?.length && (
+              <div className="flex flex-col gap-2">
+                <SectionHeader title="League sponsorship" subtitle="League bids, less the 10% platform share. Paid to you as league owner." />
+                {summary.leagues.map(l => (
+                  <div key={l.id} className="broadcast-card rounded-lg p-4">
+                    <div className="flex justify-between gap-2 text-[14px] font-semibold text-[color:var(--text)]">
+                      <span>{l.league?.name}</span><span className="font-mono text-[color:var(--green)]">{fmtKes(l.owner_amount)}</span>
+                    </div>
+                    <div className="text-[11px] text-[color:var(--muted)]">of {fmtKes(l.gross_amount)} in league bids</div>
+                    <PayoutStatusBar kind="league" id={l.league_id} payout={l} />
+                  </div>
+                ))}
+              </div>
+            )}
+
             {byMatch.length === 0 ? (
               <EmptyState
                 icon="chart"
@@ -130,7 +149,7 @@ export default function RevenuePage() {
               />
             ) : (
               <div className="flex flex-col gap-2">
-                <SectionHeader title="By match" subtitle="Broken down by ad period (before match, half-time, full-time)" />
+                <SectionHeader title="By match" subtitle="Match bids by ad period, plus general campaigns" />
                 {pagedMatches.rows.map(([matchId, rows]) => {
                   const match = rows[0].match;
                   const matchGross = rows.reduce((s, r) => s + r.gross_amount, 0);
@@ -161,6 +180,8 @@ export default function RevenuePage() {
                           The {fmtKes(matchWithheld)} you would have earned is withheld. Ask support if you think this is a mistake.
                         </p>
                       )}
+
+                      <PayoutStatusBar kind="match" id={matchId} payout={rows[0]} />
 
                       <div className="mt-3 grid gap-2 sm:grid-cols-3">
                         {rows.map(row => (
